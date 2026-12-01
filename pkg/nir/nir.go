@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"nodora.org/nodora/pkg/core"
+	"nodora.org/nodora/pkg/registry"
 	"nodora.org/nodora/pkg/types"
 )
 
@@ -53,6 +54,8 @@ type Rule struct {
 }
 
 type EvaluationContext struct {
+	// resolved functions, nil to look each call up in the global registry
+	Funcs     Funcs
 	Slots     []core.Value
 	Emissions []EmittedSignal
 	Tracer    Tracer
@@ -303,9 +306,21 @@ func (c *CallFunc) String() string {
 type CallExpr struct {
 	Func CallFunc  `json:"call"`
 	Args []RawExpr `json:"args"`
+}
 
-	// resolved function
-	fn *types.Func
+// maps each call in a ruleset to its resolved function, it is kept apart from
+// the ruleset so that one ruleset can be evaluated with different registries
+type Funcs map[*CallExpr]*types.Func
+
+func (ctx *EvaluationContext) resolve(c *CallExpr) (*types.Func, error) {
+	fn, ok := ctx.Funcs[c]
+	if !ok && ctx.Funcs == nil {
+		fn, ok = registry.Global().Get(c.Func.Namespace, c.Func.Name)
+	}
+	if !ok {
+		return nil, fmt.Errorf("undefined function '%s'", c.Func.String())
+	}
+	return fn, nil
 }
 
 func (c *CallExpr) Evaluate(ctx *EvaluationContext) (core.Value, error) {
@@ -318,7 +333,10 @@ func (c *CallExpr) Evaluate(ctx *EvaluationContext) (core.Value, error) {
 		args[i] = val
 	}
 
-	fn := c.fn
+	fn, err := ctx.resolve(c)
+	if err != nil {
+		return core.U(), err
+	}
 
 	// short-circuit to undefined if any required argument is undefined
 	// skip functions that intentionally consume undefined

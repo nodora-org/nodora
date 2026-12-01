@@ -69,16 +69,18 @@ func (se *SemanticErrors) Error() string {
 }
 
 type SemanticAnalyzer struct {
-	scopes []*scope
-	errors SemanticErrors
-	lines  []string
+	Registry *registry.Registry
+	scopes   []*scope
+	errors   SemanticErrors
+	lines    []string
 }
 
 func NewSemanticAnalyzer(src string) *SemanticAnalyzer {
 	return &SemanticAnalyzer{
-		scopes: []*scope{newScope(nil)}, // global scope
-		errors: SemanticErrors{},
-		lines:  strings.Split(src, "\n"),
+		Registry: registry.Global(),
+		scopes:   []*scope{newScope(nil)}, // global scope
+		errors:   SemanticErrors{},
+		lines:    strings.Split(src, "\n"),
 	}
 }
 
@@ -224,7 +226,7 @@ func (sc *SemanticAnalyzer) inferType(expr ast.Expr) types.Type {
 		if e.Type != nil {
 			return e.Type
 		}
-		if fn, ok := registry.Global().Get(e.Namespace, e.Name); ok {
+		if fn, ok := sc.Registry.Get(e.Namespace, e.Name); ok {
 			if types.IsTypeVar(fn.ReturnType) {
 				return types.AnyType
 			}
@@ -386,7 +388,7 @@ func (sc *SemanticAnalyzer) isConstantExpression(expr ast.Expr) bool {
 		sym, err := sc.lookupSymbol(e.Name, e)
 		return err == nil && sym.Kind == symbolKindConst
 	case *ast.CallExpr:
-		fn, ok := registry.Global().Get(e.Namespace, e.Name)
+		fn, ok := sc.Registry.Get(e.Namespace, e.Name)
 		if !ok || !fn.Pure {
 			return false
 		}
@@ -1019,7 +1021,7 @@ func (sc *SemanticAnalyzer) VisitLambdaExpr(le *ast.LambdaExpr) error {
 }
 
 func (sc *SemanticAnalyzer) VisitCallExpr(ce *ast.CallExpr) error {
-	if !registry.Global().Exists(ce.Namespace, ce.Name) {
+	if !sc.Registry.Exists(ce.Namespace, ce.Name) {
 		sc.addError(sc.errorAt(ce, "undefined function '%s'", ce.FullPath()))
 
 		// still visit args to surface any errors within them
@@ -1031,7 +1033,7 @@ func (sc *SemanticAnalyzer) VisitCallExpr(ce *ast.CallExpr) error {
 		return nil
 	}
 
-	fn, _ := registry.Global().Get(ce.Namespace, ce.Name)
+	fn, _ := sc.Registry.Get(ce.Namespace, ce.Name)
 	reqArgCount := fn.RequiredArgCount()
 
 	if len(ce.Args) < reqArgCount {

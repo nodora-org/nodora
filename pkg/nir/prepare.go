@@ -61,32 +61,48 @@ var opSpecs = map[OpKind]opSpec{
 }
 
 // Prepares the ruleset for evaluation, resolving references and validating it.
+// Calls are resolved against the global registry.
 func (p *Ruleset) Prepare() error {
-	return p.prepare()
+	_, err := p.PrepareWith(registry.Global())
+	return err
 }
 
-func (p *Ruleset) prepare() error {
+// Like Prepare, but resolves calls against a custom registry and returns the resolved functions.
+func (p *Ruleset) PrepareWith(r *registry.Registry) (Funcs, error) {
+	pr := &preparer{registry: r, funcs: Funcs{}}
+	if err := pr.prepare(p); err != nil {
+		return nil, err
+	}
+	return pr.funcs, nil
+}
+
+type preparer struct {
+	registry *registry.Registry
+	funcs    Funcs
+}
+
+func (pr *preparer) prepare(p *Ruleset) error {
 	for name, rule := range p.Rules {
 		if rule.Symslots < 1 {
 			return fmt.Errorf("rule %s: symslots must be at least 1 (slot 0 holds the input), got %d", name, rule.Symslots)
 		}
-		if err := prepareOps(rule.Ops, rule.Symslots); err != nil {
+		if err := pr.prepareOps(rule.Ops, rule.Symslots); err != nil {
 			return fmt.Errorf("rule %s: %w", name, err)
 		}
 	}
 	return nil
 }
 
-func prepareOps(ops []Op, symslots int) error {
+func (pr *preparer) prepareOps(ops []Op, symslots int) error {
 	for i := range ops {
-		if err := prepareOp(&ops[i], symslots); err != nil {
+		if err := pr.prepareOp(&ops[i], symslots); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func prepareOp(op *Op, symslots int) error {
+func (pr *preparer) prepareOp(op *Op, symslots int) error {
 	spec, ok := opSpecs[op.Kind]
 	if !ok {
 		return fmt.Errorf("unknown operation %q", op.Kind)
@@ -107,14 +123,14 @@ func prepareOp(op *Op, symslots int) error {
 	}
 
 	for i := range op.Args {
-		if err := prepareExpr(op.Args[i].Expr, symslots); err != nil {
+		if err := pr.prepareExpr(op.Args[i].Expr, symslots); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func prepareExpr(e Expr, symslots int) error {
+func (pr *preparer) prepareExpr(e Expr, symslots int) error {
 	switch ex := e.(type) {
 	case nil, *ImmExpr:
 		// nothing to resolve
@@ -125,23 +141,23 @@ func prepareExpr(e Expr, symslots int) error {
 		}
 
 	case *CallExpr:
-		fn, ok := registry.Global().Get(ex.Func.Namespace, ex.Func.Name)
+		fn, ok := pr.registry.Get(ex.Func.Namespace, ex.Func.Name)
 		if !ok {
 			return fmt.Errorf("undefined function '%s'", ex.Func.String())
 		}
 		if req := fn.RequiredArgCount(); len(ex.Args) < req {
 			return fmt.Errorf("function '%s' expects %d argument(s), got %d", fn.FullPath(), req, len(ex.Args))
 		}
-		ex.fn = fn
+		pr.funcs[ex] = fn
 		for i := range ex.Args {
-			if err := prepareExpr(ex.Args[i].Expr, symslots); err != nil {
+			if err := pr.prepareExpr(ex.Args[i].Expr, symslots); err != nil {
 				return err
 			}
 		}
 
 	case *ArrExpr:
 		for i := range ex.Value {
-			if err := prepareExpr(ex.Value[i].Expr, symslots); err != nil {
+			if err := pr.prepareExpr(ex.Value[i].Expr, symslots); err != nil {
 				return err
 			}
 		}
@@ -149,16 +165,16 @@ func prepareExpr(e Expr, symslots int) error {
 	case *ObjExpr:
 		ex.keys = slices.Sorted(maps.Keys(ex.Value))
 		for k := range ex.Value {
-			if err := prepareExpr(ex.Value[k].Expr, symslots); err != nil {
+			if err := pr.prepareExpr(ex.Value[k].Expr, symslots); err != nil {
 				return err
 			}
 		}
 
 	case *IdxExpr:
-		if err := prepareExpr(ex.From.Expr, symslots); err != nil {
+		if err := pr.prepareExpr(ex.From.Expr, symslots); err != nil {
 			return err
 		}
-		if err := prepareExpr(ex.Index.Expr, symslots); err != nil {
+		if err := pr.prepareExpr(ex.Index.Expr, symslots); err != nil {
 			return err
 		}
 
@@ -167,23 +183,23 @@ func prepareExpr(e Expr, symslots int) error {
 		if dyn := countDynamic(ex.keys); dyn != len(ex.Exprs) {
 			return fmt.Errorf("path %q has %d dynamic segment(s) but %d index expression(s)", ex.Path, dyn, len(ex.Exprs))
 		}
-		if err := prepareExpr(ex.From.Expr, symslots); err != nil {
+		if err := pr.prepareExpr(ex.From.Expr, symslots); err != nil {
 			return err
 		}
 		for i := range ex.Exprs {
-			if err := prepareExpr(ex.Exprs[i].Expr, symslots); err != nil {
+			if err := pr.prepareExpr(ex.Exprs[i].Expr, symslots); err != nil {
 				return err
 			}
 		}
 
 	case *SignalExpr:
 		for i := range ex.Args {
-			if err := prepareExpr(ex.Args[i].Expr, symslots); err != nil {
+			if err := pr.prepareExpr(ex.Args[i].Expr, symslots); err != nil {
 				return err
 			}
 		}
 		if ex.When != nil {
-			if err := prepareExpr(ex.When.Expr, symslots); err != nil {
+			if err := pr.prepareExpr(ex.When.Expr, symslots); err != nil {
 				return err
 			}
 		}
@@ -194,7 +210,7 @@ func prepareExpr(e Expr, symslots int) error {
 				return fmt.Errorf("lambda parameter slot %d out of bounds [0,%d)", p.SymIndex, symslots)
 			}
 		}
-		if err := prepareOps(ex.Ops, symslots); err != nil {
+		if err := pr.prepareOps(ex.Ops, symslots); err != nil {
 			return err
 		}
 	}

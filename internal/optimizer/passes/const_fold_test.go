@@ -5,6 +5,8 @@ import (
 
 	"nodora.org/nodora/pkg/core"
 	"nodora.org/nodora/pkg/nir"
+	"nodora.org/nodora/pkg/registry"
+	"nodora.org/nodora/pkg/types"
 )
 
 type testCase struct {
@@ -119,5 +121,57 @@ func TestConstantFolding_NoFold(t *testing.T) {
 	}
 	if len(op.Args) != 2 {
 		t.Errorf("Expected 2 args, got %d", len(op.Args))
+	}
+}
+
+func TestConstantFolding_CustomRegistry(t *testing.T) {
+	r := registry.New()
+	for name, result := range map[string]core.Value{"two": core.V(2), "undef": core.U()} {
+		err := r.Register("custom", func() types.Func {
+			return types.Func{
+				Name:       name,
+				ReturnType: types.AnyType,
+				Pure:       true,
+				Fn:         func([]core.Value) (core.Value, error) { return result, nil },
+			}
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	call := func(name string) nir.RawExpr {
+		return nir.RawExpr{Expr: &nir.CallExpr{Func: nir.CallFunc{Namespace: "custom", Name: name}}}
+	}
+
+	ruleset := &nir.Ruleset{
+		Rules: map[string]nir.Rule{
+			"Test": {
+				Symslots: 3,
+				Ops: []nir.Op{
+					// the call folds, the op does not
+					{
+						Kind: nir.OpAdd,
+						Args: []nir.RawExpr{{Expr: &nir.SymExpr{Index: 0}}, call("two")},
+						Out:  core.IntPtr(1),
+					},
+					// executed while folding, but undefined is not representable as a constant
+					{Kind: nir.OpCopy, Args: []nir.RawExpr{call("undef")}, Out: core.IntPtr(2)},
+				},
+			},
+		},
+	}
+
+	cf := NewConstantFolding()
+	cf.Registry = r
+	if _, err := cf.Run(ruleset); err != nil {
+		t.Fatal(err)
+	}
+
+	ops := ruleset.Rules["Test"].Ops
+	if imm, ok := ops[0].Args[1].Expr.(*nir.ImmExpr); !ok || !core.SafeEquals(imm.Value, core.V(2)) {
+		t.Errorf("Expected the call to fold to 2, got %v", ops[0].Args[1])
+	}
+	if _, ok := ops[1].Args[0].Expr.(*nir.CallExpr); !ok {
+		t.Errorf("Expected the undefined call to be kept, got %v", ops[1].Args[0])
 	}
 }

@@ -7,6 +7,7 @@ import "C"
 
 import (
 	"encoding/json"
+	"fmt"
 	"sync"
 	"unsafe"
 
@@ -14,11 +15,13 @@ import (
 	"nodora.org/nodora/pkg/core"
 	"nodora.org/nodora/pkg/evaluator"
 	"nodora.org/nodora/pkg/nir"
+	"nodora.org/nodora/pkg/registry"
 	_ "nodora.org/nodora/pkg/registry/all"
 )
 
 var (
 	mu         sync.Mutex
+	engines    = make(map[int64]*engine)
 	evaluators = make(map[int64]*evaluator.Evaluator)
 	nextID     int64
 )
@@ -43,27 +46,93 @@ func envelope(m map[string]any) *C.char {
 	return C.CString(string(b))
 }
 
-//export NodoraCompile
-func NodoraCompile(src *C.char) *C.char {
+// An engine compiles and evaluates rulesets, with the built-in functions and the
+// host functions registered in it.
+type engine struct {
+	registry *registry.Registry
+}
+
+func newEngine() *engine {
+	return &engine{registry: registry.New()}
+}
+
+func (e *engine) compile(src string) (*nir.Ruleset, error) {
 	c := compiler.NewCompiler()
-	ruleset, err := c.Compile(C.GoString(src))
+	c.Registry = e.registry
+	return c.Compile(src)
+}
+
+func (e *engine) newEvaluator(rulesetJSON string) (*evaluator.Evaluator, error) {
+	var ruleset nir.Ruleset
+	if err := json.Unmarshal([]byte(rulesetJSON), &ruleset); err != nil {
+		return nil, fmt.Errorf("failed to parse ruleset: %w", err)
+	}
+	ev := evaluator.NewEvaluator(&ruleset)
+	ev.Registry = e.registry
+	return ev, nil
+}
+
+const engineNotFound = "engine not found"
+
+func getEngine(id C.longlong) (*engine, bool) {
+	mu.Lock()
+	defer mu.Unlock()
+	e, found := engines[int64(id)]
+	return e, found
+}
+
+// NodoraNewEngine creates an engine, which has the built-in functions and the host
+// functions registered in it. Rulesets are compiled and evaluated by an engine.
+//
+//export NodoraNewEngine
+func NodoraNewEngine() C.longlong {
+	mu.Lock()
+	defer mu.Unlock()
+	nextID++
+	engines[nextID] = newEngine()
+	return C.longlong(nextID)
+}
+
+// NodoraDestroyEngine releases an engine. Its evaluators keep working, and calling
+// its functions, until they are destroyed themselves.
+//
+//export NodoraDestroyEngine
+func NodoraDestroyEngine(engineID C.longlong) {
+	mu.Lock()
+	delete(engines, int64(engineID))
+	mu.Unlock()
+}
+
+//export NodoraEngineCompile
+func NodoraEngineCompile(engineID C.longlong, src *C.char) *C.char {
+	e, found := getEngine(engineID)
+	if !found {
+		return failMsg(engineNotFound)
+	}
+
+	ruleset, err := e.compile(C.GoString(src))
 	if err != nil {
 		return fail(err)
 	}
 	return ok(ruleset)
 }
 
-//export NodoraNewEvaluator
-func NodoraNewEvaluator(rulesetJSON *C.char) *C.char {
-	var ruleset nir.Ruleset
-	if err := json.Unmarshal([]byte(C.GoString(rulesetJSON)), &ruleset); err != nil {
-		return failMsg("failed to parse ruleset: " + err.Error())
+//export NodoraEngineNewEvaluator
+func NodoraEngineNewEvaluator(engineID C.longlong, rulesetJSON *C.char) *C.char {
+	e, found := getEngine(engineID)
+	if !found {
+		return failMsg(engineNotFound)
+	}
+
+	ev, err := e.newEvaluator(C.GoString(rulesetJSON))
+	if err != nil {
+		return fail(err)
 	}
 
 	mu.Lock()
 	nextID++
 	id := nextID
-	evaluators[id] = evaluator.NewEvaluator(&ruleset)
+	evaluators[id] = ev
 	mu.Unlock()
 
 	return ok(id)

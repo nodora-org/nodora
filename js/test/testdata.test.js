@@ -3,7 +3,7 @@ import { readdirSync, readFileSync, existsSync } from "fs";
 import { join, dirname, basename } from "path";
 import { fileURLToPath } from "url";
 
-const { compile, createEvaluator } = require("../lib/index.js");
+const { createEngine } = require("../lib/index.js");
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const testRoot = join(__dirname, "../../tests/testdata");
@@ -46,6 +46,7 @@ function getTestFiles() {
 }
 
 const testFiles = getTestFiles();
+const engine = await createEngine();
 
 for (const { testName, rulePath, inputsPath } of testFiles) {
   describe(testName, async () => {
@@ -53,7 +54,7 @@ for (const { testName, rulePath, inputsPath } of testFiles) {
     const inputsContent = readFileSync(inputsPath, "utf8");
     const testSamples = JSON.parse(inputsContent);
 
-    const ruleset = await compile(ruleContent);
+    const ruleset = engine.compile(ruleContent);
     const ruleNames = Object.keys(ruleset.rules || {});
 
     expect(ruleNames.length).toBeGreaterThan(0);
@@ -61,8 +62,8 @@ for (const { testName, rulePath, inputsPath } of testFiles) {
     test.each(testSamples.map((tc, i) => [i, tc]))(
       "sample_%i",
       async (_, tc) => {
-        const ruleset = await compile(ruleContent);
-        const evaluator = await createEvaluator(ruleset);
+        const ruleset = engine.compile(ruleContent);
+        const evaluator = engine.createEvaluator(ruleset);
 
         try {
           if (tc.err) {

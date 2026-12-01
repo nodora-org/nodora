@@ -4,26 +4,33 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
 	"syscall/js"
 
+	"nodora.org/nodora/internal/parser"
+	"nodora.org/nodora/internal/semantics"
 	"nodora.org/nodora/pkg/compiler"
 	"nodora.org/nodora/pkg/core"
 	"nodora.org/nodora/pkg/evaluator"
 	"nodora.org/nodora/pkg/nir"
 	"nodora.org/nodora/pkg/registry"
 	_ "nodora.org/nodora/pkg/registry/all"
-	"nodora.org/nodora/pkg/types"
 )
 
 var (
 	evaluators  = make(map[int]*evaluator.Evaluator)
 	evaluatorID = 0
+
+	engines  = make(map[int]*engine)
+	engineID = 0
 )
 
 func main() {
+	js.Global().Set("__nodoraCreateEngine", js.FuncOf(createEngine))
+	js.Global().Set("__nodoraDestroyEngine", js.FuncOf(destroyEngine))
 	js.Global().Set("__nodoraCompile", js.FuncOf(compile))
 	js.Global().Set("__nodoraCreateEvaluator", js.FuncOf(createEvaluator))
 	js.Global().Set("__nodoraEvaluate", js.FuncOf(evaluateRule))
@@ -34,17 +41,69 @@ func main() {
 	select {} // keep alive
 }
 
-func compile(this js.Value, args []js.Value) any {
+func createEngine(this js.Value, args []js.Value) any {
+	engineID++
+	engines[engineID] = newEngine()
+	return js.ValueOf(engineID)
+}
+
+func destroyEngine(this js.Value, args []js.Value) any {
 	if len(args) < 1 {
-		return errorObject("expected arguments: src")
+		return errorObject("expected arguments: engineId")
 	}
 
-	src := args[0].String()
-	c := compiler.NewCompiler()
+	delete(engines, args[0].Int())
 
-	ruleset, err := c.Compile(src)
+	return js.Undefined()
+}
+
+// An engine compiles and evaluates rulesets, with the built-in functions and the
+// JS functions registered in it.
+type engine struct {
+	registry *registry.Registry
+}
+
+func newEngine() *engine {
+	return &engine{registry: registry.New()}
+}
+
+func (e *engine) compile(src string) (*nir.Ruleset, error) {
+	c := compiler.NewCompiler()
+	c.Registry = e.registry
+	return c.Compile(src)
+}
+
+func (e *engine) newEvaluator(rulesetJSON string) (*evaluator.Evaluator, error) {
+	var ruleset nir.Ruleset
+	if err := json.Unmarshal([]byte(rulesetJSON), &ruleset); err != nil {
+		return nil, fmt.Errorf("failed to parse ruleset: %w", err)
+	}
+	ev := evaluator.NewEvaluator(&ruleset)
+	ev.Registry = e.registry
+	return ev, nil
+}
+
+func getEngine(id int) (*engine, error) {
+	e, ok := engines[id]
+	if !ok {
+		return nil, fmt.Errorf("engine not found: %d", id)
+	}
+	return e, nil
+}
+
+func compile(this js.Value, args []js.Value) any {
+	if len(args) < 2 {
+		return errorObject("expected arguments: engineId, src")
+	}
+
+	e, err := getEngine(args[0].Int())
 	if err != nil {
-		return errorObject(err)
+		return errorObject(err.Error())
+	}
+
+	ruleset, err := e.compile(args[1].String())
+	if err != nil {
+		return compileErrorObject(err)
 	}
 
 	jsonBytes, err := json.Marshal(ruleset)
@@ -56,18 +115,19 @@ func compile(this js.Value, args []js.Value) any {
 }
 
 func createEvaluator(this js.Value, args []js.Value) any {
-	if len(args) < 1 {
-		return errorObject("expected arguments: rulesetJSON")
+	if len(args) < 2 {
+		return errorObject("expected arguments: engineId, rulesetJSON")
 	}
 
-	rulesetJSON := args[0].String()
-
-	var ruleset nir.Ruleset
-	if err := json.Unmarshal([]byte(rulesetJSON), &ruleset); err != nil {
-		return errorObject("failed to parse ruleset: " + err.Error())
+	e, err := getEngine(args[0].Int())
+	if err != nil {
+		return errorObject(err.Error())
 	}
 
-	ev := evaluator.NewEvaluator(&ruleset)
+	ev, err := e.newEvaluator(args[1].String())
+	if err != nil {
+		return errorObject(err.Error())
+	}
 
 	evaluatorID++
 	id := evaluatorID
@@ -140,86 +200,95 @@ func destroyEvaluator(this js.Value, args []js.Value) any {
 }
 
 func registerFunction(this js.Value, args []js.Value) any {
-	if len(args) < 2 {
-		return errorObject("expected arguments: spec, callback")
+	if len(args) < 3 {
+		return errorObject("expected arguments: engineId, spec, callback")
 	}
 
-	spec := args[0]
-	callback := args[1]
-
-	name := spec.Get("name").String()
-	namespace := spec.Get("namespace").String()
-
-	returnType, err := parseTypeString(spec.Get("returnType").String())
+	e, err := getEngine(args[0].Int())
 	if err != nil {
-		return errorObject("invalid returnType: " + err.Error())
+		return errorObject(err.Error())
 	}
 
-	var argSpecs []types.ArgSpec
-	argsVal := spec.Get("args")
-	length := argsVal.Length()
-	argSpecs = make([]types.ArgSpec, length)
+	spec := args[1]
+	callback := args[2]
 
-	for i := range length {
-		argObj := argsVal.Index(i)
-		argName := argObj.Get("name").String()
-
-		argType, err := parseTypeString(argObj.Get("type").String())
-		if err != nil {
-			return errorObject(fmt.Sprintf("invalid args[%d].type: %s", i, err.Error()))
-		}
-
-		required := argObj.Get("required").Bool()
-		argSpecs[i] = types.ArgSpec{
-			Name:     argName,
-			Type:     argType,
-			Required: required,
-		}
+	var fnSpec registry.FuncSpec
+	specJSON := js.Global().Get("JSON").Call("stringify", spec).String()
+	if err := json.Unmarshal([]byte(specJSON), &fnSpec); err != nil {
+		return errorObject("failed to parse function spec: " + err.Error())
 	}
 
-	generator := func() types.Func {
-		return types.Func{
-			Name:       name,
-			Args:       argSpecs,
-			ReturnType: returnType,
-			Fn: func(fnArgs []core.Value) (result core.Value, err error) {
-				defer func() {
-					if r := recover(); r != nil {
-						err = fmt.Errorf("JS function '%s' threw: %v", name, r)
-						result = core.U()
-					}
-				}()
+	fn := func(fnArgs []core.Value) (result core.Value, err error) {
+		defer func() {
+			if r := recover(); r != nil {
+				err = fmt.Errorf("JS function '%s' threw: %v", fnSpec.Name, r)
+				result = core.U()
+			}
+		}()
 
-				jsArgs := make([]any, len(fnArgs))
-				for i, arg := range fnArgs {
-					jsArgs[i] = valueToJS(arg)
-				}
-
-				jsResult := callback.Invoke(jsArgs...)
-
-				// reject if the result is a Promise
-				if jsResult.Type() == js.TypeObject && !jsResult.Get("then").IsUndefined() {
-					return core.U(), fmt.Errorf("async functions are not supported")
-				}
-
-				// sync function, return directly
-				return jsToValue(jsResult), nil
-			},
+		jsArgs := make([]any, len(fnArgs))
+		for i, arg := range fnArgs {
+			jsArgs[i] = valueToJS(arg)
 		}
+
+		jsResult := callback.Invoke(jsArgs...)
+
+		// reject if the result is a Promise
+		if jsResult.Type() == js.TypeObject && !jsResult.Get("then").IsUndefined() {
+			return core.U(), fmt.Errorf("async functions are not supported")
+		}
+
+		// sync function, return directly
+		return jsToValue(jsResult), nil
 	}
 
-	if err := registry.Global().Register(namespace, generator); err != nil {
+	if err := e.registry.RegisterSpec(fnSpec, fn); err != nil {
 		return errorObject(err.Error())
 	}
 
 	return js.Undefined()
 }
 
-func errorObject(err any) any {
-	jsonBytes, err := json.Marshal(map[string]any{
-		"error": err,
-	})
-	return js.Global().Get("JSON").Call("parse", string(jsonBytes))
+func errorObject(message string) any {
+	return js.ValueOf(map[string]any{"error": message})
+}
+
+// Describes a compile error in the form of the CompileError class.
+func compileErrorObject(err error) any {
+	fields := map[string]any{"message": err.Error()}
+
+	var syntaxErr *parser.ParserError
+	var semanticErrs *semantics.SemanticErrors
+	switch {
+	case errors.As(err, &syntaxErr):
+		pos := syntaxErr.Pos
+		fields["message"] = fmt.Sprintf("%d:%d: %s", pos.Line, pos.Col+1, syntaxErr.Message)
+		fields["pos"] = map[string]any{"line": pos.Line, "col": pos.Col}
+
+	case errors.As(err, &semanticErrs):
+		messages := make([]string, len(semanticErrs.Errors))
+		list := make([]any, len(semanticErrs.Errors))
+		for i, e := range semanticErrs.Errors {
+			messages[i] = e.Error()
+			item := map[string]any{"message": e.Error()}
+
+			var srcErr *semantics.SourceError
+			if errors.As(e, &srcErr) {
+				start, end := srcErr.Span.Start, srcErr.Span.End
+				messages[i] = fmt.Sprintf("%d:%d: %s", start.Line, start.Col+1, srcErr.Message)
+				item["message"] = srcErr.Message
+				item["span"] = map[string]any{
+					"start": map[string]any{"line": start.Line, "col": start.Col},
+					"end":   map[string]any{"line": end.Line, "col": end.Col},
+				}
+			}
+			list[i] = item
+		}
+		fields["message"] = strings.Join(messages, "\n")
+		fields["errors"] = list
+	}
+
+	return js.ValueOf(map[string]any{"error": fields})
 }
 
 // converts a JS object to core.ValueMap
@@ -299,55 +368,5 @@ func valueToJS(v core.Value) js.Value {
 		return obj
 	default:
 		return js.ValueOf(fmt.Sprintf("%v", val))
-	}
-}
-
-// parses a type string (eg. "number") to types.Type
-func parseTypeString(s string) (types.Type, error) {
-	s = strings.TrimSpace(s)
-
-	// union types: "string|number"
-	if strings.Contains(s, "|") {
-		parts := strings.Split(s, "|")
-		members := make([]types.Type, len(parts))
-		for i, p := range parts {
-			t, err := parseTypeString(p)
-			if err != nil {
-				return nil, err
-			}
-			members[i] = t
-		}
-		return types.NewUnionType(members...), nil
-	}
-
-	// array types: "array<string>", "array"
-	if strings.HasPrefix(s, "array") {
-		if s == "array" {
-			return types.NewArrayType(types.AnyType), nil
-		}
-		if strings.HasPrefix(s, "array<") && strings.HasSuffix(s, ">") {
-			inner := s[6 : len(s)-1]
-			elem, err := parseTypeString(inner)
-			if err != nil {
-				return nil, err
-			}
-			return types.NewArrayType(elem), nil
-		}
-		return nil, fmt.Errorf("invalid array type: %s", s)
-	}
-
-	switch s {
-	case "string":
-		return types.StringType, nil
-	case "number":
-		return types.NumberType, nil
-	case "bool":
-		return types.BoolType, nil
-	case "object":
-		return types.ObjectType, nil
-	case "any":
-		return types.AnyType, nil
-	default:
-		return nil, fmt.Errorf("unknown type: %s", s)
 	}
 }

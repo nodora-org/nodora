@@ -6,16 +6,21 @@ import (
 	"nodora.org/nodora/pkg/registry"
 )
 
-type ConstantFolding struct{}
+type ConstantFolding struct {
+	Registry *registry.Registry
+	funcs    nir.Funcs
+}
 
 func NewConstantFolding() *ConstantFolding {
-	return &ConstantFolding{}
+	return &ConstantFolding{Registry: registry.Global()}
 }
 
 func (cf *ConstantFolding) Run(p *nir.Ruleset) (bool, error) {
-	if err := p.Prepare(); err != nil {
+	funcs, err := p.PrepareWith(cf.Registry)
+	if err != nil {
 		return false, err
 	}
+	cf.funcs = funcs
 
 	changed := false
 	for ruleName, rule := range p.Rules {
@@ -52,6 +57,7 @@ func (cf *ConstantFolding) foldOp(op *nir.Op) (bool, error) {
 	// execute the op in isolation (its args are all const here)
 	evalCtx := nir.EvaluationContext{
 		Slots: make([]core.Value, *op.Out+1),
+		Funcs: cf.funcs,
 	}
 	if err := op.Execute(&evalCtx); err != nil {
 		return false, err
@@ -75,7 +81,7 @@ func (cf *ConstantFolding) foldExpr(expr nir.RawExpr) (*nir.RawExpr, bool) {
 	if !cf.isConst(expr) {
 		return nil, false
 	}
-	val, err := expr.Evaluate(&nir.EvaluationContext{})
+	val, err := expr.Evaluate(&nir.EvaluationContext{Funcs: cf.funcs})
 	if err != nil {
 		return nil, false
 	}
@@ -112,7 +118,7 @@ func (cf *ConstantFolding) isConst(expr nir.RawExpr) bool {
 	case *nir.SelExpr:
 		return cf.isConst(e.From)
 	case *nir.CallExpr:
-		fn, ok := registry.Global().Get(e.Func.Namespace, e.Func.Name)
+		fn, ok := cf.funcs[e]
 		if !ok || !fn.Pure {
 			return false
 		}

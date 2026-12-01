@@ -67,78 +67,94 @@ class Evaluator {
   }
 }
 
-async function createEvaluator(ruleset) {
-  if (!wasmInstance) {
-    await init();
-  }
-
-  const rulesetJSON =
-    typeof ruleset === "string" ? ruleset : JSON.stringify(ruleset);
-
-  const result = globalThis.__nodoraCreateEvaluator(rulesetJSON);
-  if (result.error) {
-    throw new Error(result.error);
-  }
-
-  return new Evaluator(result);
-}
-
-async function compile(src) {
-  if (!wasmInstance) {
-    await init();
-  }
-  const result = globalThis.__nodoraCompile(src);
-  if (result.error) throw result.error;
-  return result;
-}
-
 function assertType(x, type, err) {
   if (!x || typeof x !== type) {
     throw new Error(err);
   }
 }
 
-async function registerFunction({ name, namespace, args, returnType, fn }) {
-  if (!wasmInstance) await init();
-
-  assertType(name, "string", "name is required and must be a string");
-  assertType(
-    returnType,
-    "string",
-    "returnType is required and must be a string",
-  );
-  assertType(fn, "function", "fn is required and must be a function");
-
-  args = (args || []).map((arg, i) => {
-    assertType(arg, "object", `args[${i}] must be an object`);
-    assertType(
-      arg.name,
-      "string",
-      `args[${i}].name is required and must be a string`,
-    );
-    assertType(
-      arg.type,
-      "string",
-      `args[${i}].type is required and must be a string`,
-    );
-
-    return {
-      name: arg.name,
-      type: arg.type,
-      required: !!(arg.required ?? true),
-    };
-  });
-
-  namespace = typeof namespace === "string" ? namespace : "";
-  const spec = {
-    name,
-    namespace,
-    args: args,
-    returnType,
-  };
-
-  const result = globalThis.__nodoraRegisterFunction(spec, fn);
-  if (result && result.error) throw new Error(result.error);
+class CompileError extends Error {
+  constructor({ message, pos, errors }) {
+    super(message);
+    this.name = "CompileError";
+    if (pos) this.pos = pos;
+    if (errors) this.errors = errors;
+  }
 }
 
-export { compile, createEvaluator, Evaluator, registerFunction };
+class Engine {
+  constructor(engineId) {
+    this.engineId = engineId;
+  }
+
+  registerFunction({ name, namespace, args, returnType, fn }) {
+    assertType(name, "string", "name is required and must be a string");
+    assertType(
+      returnType,
+      "string",
+      "returnType is required and must be a string",
+    );
+    assertType(fn, "function", "fn is required and must be a function");
+
+    args = (args || []).map((arg, i) => {
+      assertType(arg, "object", `args[${i}] must be an object`);
+      assertType(
+        arg.name,
+        "string",
+        `args[${i}].name is required and must be a string`,
+      );
+      assertType(
+        arg.type,
+        "string",
+        `args[${i}].type is required and must be a string`,
+      );
+
+      return {
+        name: arg.name,
+        type: arg.type,
+        required: !!(arg.required ?? true),
+      };
+    });
+
+    namespace = typeof namespace === "string" ? namespace : "";
+    const spec = { name, namespace, args, returnType };
+
+    const result = globalThis.__nodoraRegisterFunction(this.engineId, spec, fn);
+    if (result && result.error) throw new Error(result.error);
+    return this;
+  }
+
+  compile(src) {
+    const result = globalThis.__nodoraCompile(this.engineId, src);
+    if (result.error) {
+      throw typeof result.error === "string"
+        ? new Error(result.error)
+        : new CompileError(result.error);
+    }
+    return result;
+  }
+
+  createEvaluator(ruleset) {
+    const rulesetJSON =
+      typeof ruleset === "string" ? ruleset : JSON.stringify(ruleset);
+
+    const result = globalThis.__nodoraCreateEvaluator(
+      this.engineId,
+      rulesetJSON,
+    );
+    if (result.error) throw new Error(result.error);
+
+    return new Evaluator(result);
+  }
+
+  destroy() {
+    globalThis.__nodoraDestroyEngine(this.engineId);
+  }
+}
+
+async function createEngine() {
+  if (!wasmInstance) await init();
+  return new Engine(globalThis.__nodoraCreateEngine());
+}
+
+export { CompileError, createEngine, Evaluator };

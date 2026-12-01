@@ -9,6 +9,7 @@ import (
 
 	"nodora.org/nodora/pkg/core"
 	"nodora.org/nodora/pkg/nir"
+	"nodora.org/nodora/pkg/registry"
 )
 
 type SignalListener interface {
@@ -23,12 +24,17 @@ func (f SignalListenerFunc) Invoke(args []any) error {
 }
 
 type Evaluator struct {
-	Trace           bool
+	Trace bool
+	// Resolves the functions the rules call, nil being the global registry.
+	// Must be set before the first evaluation.
+	Registry *registry.Registry
+
 	ruleset         *nir.Ruleset
 	signalListeners map[string][]SignalListener
 	slotPool        sync.Pool
 	prepareOnce     sync.Once
 	prepareErr      error
+	funcs           nir.Funcs
 	signalWG        *sync.WaitGroup
 }
 
@@ -74,8 +80,16 @@ func (e *Evaluator) OnSignalNamed(signalName string, listener func(map[string]an
 	return nil
 }
 
+func (e *Evaluator) prepare() {
+	r := e.Registry
+	if r == nil {
+		r = registry.Global()
+	}
+	e.funcs, e.prepareErr = e.ruleset.PrepareWith(r)
+}
+
 func (e *Evaluator) EvaluateRule(ruleName string, input core.ValueMap) (*EvaluationResult, error) {
-	e.prepareOnce.Do(func() { e.prepareErr = e.ruleset.Prepare() })
+	e.prepareOnce.Do(e.prepare)
 	if e.prepareErr != nil {
 		return nil, e.prepareErr
 	}
@@ -92,6 +106,7 @@ func (e *Evaluator) EvaluateRule(ruleName string, input core.ValueMap) (*Evaluat
 	slots[0] = core.V(input)
 
 	evalCtx := &nir.EvaluationContext{
+		Funcs:     e.funcs,
 		Slots:     slots,
 		Emissions: []nir.EmittedSignal{},
 	}
