@@ -1,0 +1,18 @@
+[
+  {
+    "input": {
+      "c": true,
+      "x": { "a": 1 },
+      "y": { "list": [{ "b": 3 }] }
+    },
+    "expected": {
+      "outputs": {
+        "call": 3,
+        "object": 1,
+        "nested": 2,
+        "array": 6,
+        "conditional": 1
+      }
+    }
+  }
+]

@@ -293,6 +293,9 @@ func (b *Builder) buildExpr(expr ast.Expr) exprResult {
 			case *ast.Identifier:
 				parts = append(parts, n.Name)
 				from = b.buildExpr(e).toRawExpr()
+			default:
+				parts = append(parts, "") // a stand-in, dropped by parts[1:]
+				from = b.buildExpr(e).toRawExpr()
 			}
 		}
 

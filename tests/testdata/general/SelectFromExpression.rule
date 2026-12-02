@@ -1,0 +1,8 @@
+rule SelectFromExpressionRule {
+    out call = objects::union(input.x, input.y).list[0].b
+    out missing = objects::union(input.x, input.y).missing
+    out object = { a: 1 }.a
+    out nested = { a: { b: 2 } }.a.b
+    out array = [{ a: [5, 6] }][0].a[1]
+    out conditional = (input.c ? input.x : input.y).a
+}
