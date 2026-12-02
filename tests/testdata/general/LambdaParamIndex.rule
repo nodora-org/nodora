@@ -1,0 +1,3 @@
+rule LambdaParamIndexRule {
+    out names = arrays::map(input.order, |i| input.names[i])
+}

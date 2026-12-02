@@ -1,0 +1,10 @@
+signal Alert(msg)
+
+rule Other {
+    out a = 1
+}
+
+rule NonValueReferences {
+    out s = Alert       // ERROR: signal 'Alert' cannot be used as a value
+    out r = Other[0]    // ERROR: rule 'Other' cannot be used as a value
+}

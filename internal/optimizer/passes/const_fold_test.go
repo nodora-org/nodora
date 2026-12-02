@@ -124,6 +124,36 @@ func TestConstantFolding_NoFold(t *testing.T) {
 	}
 }
 
+// Folded values are stored as JSON, which has no undefined.
+func TestConstantFolding_KeepsUndefinedInside(t *testing.T) {
+	missing := &nir.SelExpr{Path: "missing", From: nir.RawExpr{Expr: &nir.ImmExpr{Value: core.V(map[string]any{})}}}
+	ruleset := &nir.Ruleset{
+		Rules: map[string]nir.Rule{
+			"Test": {
+				Symslots: 2,
+				Ops: []nir.Op{
+					{
+						Kind: nir.OpCopy,
+						Args: []nir.RawExpr{{Expr: &nir.ArrExpr{Value: []nir.RawExpr{
+							{Expr: &nir.ImmExpr{Value: core.V(1)}},
+							{Expr: missing},
+						}}}},
+						Out: core.IntPtr(1),
+					},
+				},
+			},
+		},
+	}
+
+	if _, err := NewConstantFolding().Run(ruleset); err != nil {
+		t.Fatal(err)
+	}
+
+	if imm, ok := ruleset.Rules["Test"].Ops[0].Args[0].Expr.(*nir.ImmExpr); ok {
+		t.Errorf("folded to %v, which loses the undefined", imm.Value)
+	}
+}
+
 func TestConstantFolding_CustomRegistry(t *testing.T) {
 	r := registry.New()
 	for name, result := range map[string]core.Value{"two": core.V(2), "undef": core.U()} {

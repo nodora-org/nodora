@@ -69,10 +69,11 @@ func (se *SemanticErrors) Error() string {
 }
 
 type SemanticAnalyzer struct {
-	Registry *registry.Registry
-	scopes   []*scope
-	errors   SemanticErrors
-	lines    []string
+	Registry  *registry.Registry
+	scopes    []*scope
+	errors    SemanticErrors
+	lines     []string
+	resolving map[*symbol]bool
 }
 
 func NewSemanticAnalyzer(src string) *SemanticAnalyzer {
@@ -172,10 +173,10 @@ func (sc *SemanticAnalyzer) inferType(expr ast.Expr) types.Type {
 	case *ast.ObjectLiteral:
 		return types.ObjectType
 	case *ast.Identifier:
-		if sym, err := sc.lookupSymbol(e.Name, expr.GetSpan()); err == nil {
+		if sym, err := sc.lookupSymbol(e.Name, expr.GetSpan()); err == nil && sym.Type != nil {
 			return sym.Type
 		}
-		return types.UnknownType // symbol not found
+		return types.UnknownType // symbol not found, or not a value
 	case *ast.BinaryExpr:
 		if e.Type != nil {
 			return e.Type
@@ -575,8 +576,13 @@ func (sc *SemanticAnalyzer) VisitUnaryExpr(ue *ast.UnaryExpr) error {
 }
 
 func (sc *SemanticAnalyzer) VisitIdentifier(id *ast.Identifier) error {
-	if _, err := sc.lookupSymbol(id.Name, id.Span); err != nil {
+	sym, err := sc.lookupSymbol(id.Name, id.Span)
+	if err != nil {
 		sc.addError(err)
+		return nil
+	}
+	if sym.Kind == symbolKindSignal || sym.Kind == symbolKindRule {
+		sc.addError(sc.errorAt(id.Span, "%s '%s' cannot be used as a value", sym.Kind, id.Name))
 	}
 	return nil
 }
@@ -789,7 +795,17 @@ func (sc *SemanticAnalyzer) resolveExpr(expr ast.Expr) (ast.Expr, string) {
 		if err != nil {
 			return e, e.Name
 		}
-		resolved, _ := sc.resolveExpr(sym.Value.(ast.Expr))
+		value, ok := sym.Value.(ast.Expr)
+		// a match binding is its scrutinee, which may use the binding's name
+		if !ok || sc.resolving[sym] {
+			return e, e.Name
+		}
+		if sc.resolving == nil {
+			sc.resolving = map[*symbol]bool{}
+		}
+		sc.resolving[sym] = true
+		defer delete(sc.resolving, sym)
+		resolved, _ := sc.resolveExpr(value)
 		return resolved, e.Name
 
 	case *ast.SelectorExpr:

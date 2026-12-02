@@ -1,0 +1,8 @@
+rule ShadowingRule {
+    x = input.x
+    doubled = arrays::map(input.a, |x| x * 2)
+    out after_lambda = x
+    out lambda = doubled
+    out binding = match x[0] { x => input.names[x] }
+    out after_match = x
+}

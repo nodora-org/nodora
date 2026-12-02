@@ -66,7 +66,7 @@ func (cf *ConstantFolding) foldOp(op *nir.Op) (bool, error) {
 
 	// undefined result cannot be represented as an immediate:
 	// leave the op to evaluate at runtime, where undefined is handled correctly
-	if result.IsUndefined() {
+	if hasUndefined(result) {
 		return changed, nil
 	}
 
@@ -85,11 +85,33 @@ func (cf *ConstantFolding) foldExpr(expr nir.RawExpr) (*nir.RawExpr, bool) {
 	if err != nil {
 		return nil, false
 	}
-	if val.IsUndefined() {
+	if hasUndefined(val) {
 		return nil, false
 	}
 	immExpr := nir.RawExpr{Expr: &nir.ImmExpr{Value: val}}
 	return &immExpr, true
+}
+
+// whether v is or holds undefined
+func hasUndefined(v core.Value) bool {
+	if v.IsUndefined() {
+		return true
+	}
+	if arr, ok := v.AsArray(); ok {
+		for _, e := range arr {
+			if hasUndefined(e) {
+				return true
+			}
+		}
+	}
+	if obj, ok := v.AsObject(); ok {
+		for _, e := range obj {
+			if hasUndefined(e) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (cf *ConstantFolding) isConst(expr nir.RawExpr) bool {

@@ -1,0 +1,10 @@
+[
+  {
+    "input": { "order": [1, 0], "names": ["a", "b"] },
+    "expected": {
+      "outputs": {
+        "names": ["b", "a"]
+      }
+    }
+  }
+]

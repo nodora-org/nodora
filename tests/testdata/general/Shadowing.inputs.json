@@ -1,0 +1,13 @@
+[
+  {
+    "input": { "x": [1, 0], "a": [3, 4], "names": ["a", "b"] },
+    "expected": {
+      "outputs": {
+        "after_lambda": [1, 0],
+        "lambda": [6, 8],
+        "binding": "b",
+        "after_match": [1, 0]
+      }
+    }
+  }
+]

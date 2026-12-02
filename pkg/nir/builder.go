@@ -2,6 +2,7 @@ package nir
 
 import (
 	"fmt"
+	"maps"
 	"strings"
 
 	version "nodora.org/nodora"
@@ -485,7 +486,7 @@ func (b *Builder) buildConditionalExpr(expr *ast.ConditionalExpr) exprResult {
 func (b *Builder) buildLambdaExpr(le *ast.LambdaExpr) exprResult {
 	cb := NewBuilder()
 	cb.symIndex = b.symIndex
-	cb.symbols = b.symbols
+	cb.symbols = maps.Clone(b.symbols)
 
 	params := make([]LambdaParams, len(le.Params))
 	for i, param := range le.Params {
