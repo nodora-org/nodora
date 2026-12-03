@@ -2,7 +2,8 @@ package glob
 
 import (
 	"fmt"
-	"path/filepath"
+	"path"
+	"strings"
 
 	"nodora.org/nodora/pkg/core"
 	"nodora.org/nodora/pkg/types"
@@ -41,10 +42,59 @@ func matchesImpl(args []core.Value) (core.Value, error) {
 		return core.U(), fmt.Errorf("expected string for 'subj' argument, got %v", subj.Type())
 	}
 
-	matched, err := filepath.Match(patternStr, subjStr)
+	matched, err := match(patternStr, subjStr)
 	if err != nil {
 		return core.U(), err
 	}
 
 	return core.V(matched), nil
+}
+
+// Reports whether subj matches pattern. Patterns are split on '/' and
+// each segment is matched with path.Match, except a segment that is exactly
+// "**", which matches zero or more whole subject segments.
+func match(pattern, subj string) (bool, error) {
+	pats := strings.Split(pattern, "/")
+	for _, p := range pats {
+		if p == "**" {
+			continue
+		}
+		// validate every segment up front so a malformed pattern is always
+		// reported, even when matching stops before reaching it
+		if _, err := path.Match(p, ""); err != nil {
+			return false, err
+		}
+	}
+	segs := strings.Split(subj, "/")
+
+	// wildcard matching over segments, with "**" acting as the star. Keeping
+	// only the most recent "**" as a backtrack point is sufficient because
+	// every other pattern segment consumes exactly one subject segment
+	pi, si := 0, 0
+	starPi, starSi := -1, 0
+	for si < len(segs) {
+		if pi < len(pats) && pats[pi] == "**" {
+			starPi, starSi = pi, si
+			pi++
+			continue
+		}
+		if pi < len(pats) {
+			ok, _ := path.Match(pats[pi], segs[si])
+			if ok {
+				pi++
+				si++
+				continue
+			}
+		}
+		if starPi < 0 {
+			return false, nil
+		}
+		// let the last "**" absorb one more segment and retry
+		starSi++
+		pi, si = starPi+1, starSi
+	}
+	for pi < len(pats) && pats[pi] == "**" {
+		pi++
+	}
+	return pi == len(pats), nil
 }

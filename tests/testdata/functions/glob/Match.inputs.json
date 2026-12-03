@@ -42,5 +42,60 @@
         "matched": true
       }
     }
+  },
+  {
+    "input": {
+      "pattern": "**/.env",
+      "subj": "config/.env"
+    },
+    "expected": {
+      "outputs": {
+        "matched": true
+      }
+    }
+  },
+  {
+    "input": {
+      "pattern": "**/.env",
+      "subj": "a/b/c/.env"
+    },
+    "expected": {
+      "outputs": {
+        "matched": true
+      }
+    }
+  },
+  {
+    "input": {
+      "pattern": "**/.env",
+      "subj": ".env"
+    },
+    "expected": {
+      "outputs": {
+        "matched": true
+      }
+    }
+  },
+  {
+    "input": {
+      "pattern": "**/.env",
+      "subj": "a/b/.env.local"
+    },
+    "expected": {
+      "outputs": {
+        "matched": false
+      }
+    }
+  },
+  {
+    "input": {
+      "pattern": "src/**/*.go",
+      "subj": "src/a/b/main.go"
+    },
+    "expected": {
+      "outputs": {
+        "matched": true
+      }
+    }
   }
 ]
