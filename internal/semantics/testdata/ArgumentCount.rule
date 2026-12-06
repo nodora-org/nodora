@@ -1,0 +1,10 @@
+rule ArgumentCount {
+    few = arrays::slice([1]) // ERROR: function 'arrays::slice' expects 2 arguments, got 1
+    optional = arrays::slice([1], 0)
+    all = arrays::slice([1], 0, 1)
+    many = arrays::slice([1], 0, 1, 2) // ERROR: function 'arrays::slice' expects at most 3 arguments, got 4
+    lambda = arrays::map([1], |x| x, 3) // ERROR: function 'arrays::map' expects at most 2 arguments, got 3
+    single = len("a", "b") // ERROR: function 'len' expects at most 1 arguments, got 2
+
+    out n = len(optional) + len(all)
+}

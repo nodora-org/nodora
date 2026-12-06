@@ -1,0 +1,6 @@
+rule InvalidNumber {
+    a = 1.2.3 // ERROR: invalid number '1.2.3'
+    b = 99999999999999999999 // ERROR: invalid number '99999999999999999999'
+
+    out x = 1
+}
