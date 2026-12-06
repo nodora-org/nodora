@@ -591,7 +591,7 @@ func (sc *SemanticAnalyzer) VisitNumberLiteral(nl *ast.NumberLiteral) error {
 	if strings.Contains(nl.Raw, ".") {
 		val, err := strconv.ParseFloat(nl.Raw, 64)
 		if err != nil {
-			return err
+			return sc.errorAt(nl, "invalid number '%s'", nl.Raw)
 		}
 		nl.Value = val
 		return nil
@@ -599,7 +599,7 @@ func (sc *SemanticAnalyzer) VisitNumberLiteral(nl *ast.NumberLiteral) error {
 
 	val, err := strconv.ParseInt(nl.Raw, 10, 64)
 	if err != nil {
-		return err
+		return sc.errorAt(nl, "invalid number '%s'", nl.Raw)
 	}
 
 	nl.Value = float64(val)
@@ -1014,9 +1014,24 @@ func (sc *SemanticAnalyzer) VisitParam(p *ast.Param) error {
 }
 
 func (sc *SemanticAnalyzer) VisitLambdaExpr(le *ast.LambdaExpr) error {
+	return sc.visitLambda(le, nil)
+}
+
+func (sc *SemanticAnalyzer) visitLambda(le *ast.LambdaExpr, expectedType *types.LambdaType) error {
+	if expectedType != nil && len(expectedType.Params) != len(le.Params) {
+		expectedType = nil
+	}
+	params := make([]types.Type, len(le.Params))
+	for i := range params {
+		params[i] = types.UnknownType
+		if expectedType != nil {
+			params[i] = expectedType.Params[i]
+		}
+	}
+
 	sc.pushScope()
-	for _, param := range le.Params {
-		if err := sc.declareSymbol(param.Name, types.UnknownType, symbolKindVar, nil, le.Span); err != nil {
+	for i, param := range le.Params {
+		if err := sc.declareSymbol(param.Name, params[i], symbolKindVar, nil, le.Span); err != nil {
 			sc.addError(err)
 		}
 	}
@@ -1027,11 +1042,11 @@ func (sc *SemanticAnalyzer) VisitLambdaExpr(le *ast.LambdaExpr) error {
 	retType := sc.inferType(le.Body)
 	sc.popScope()
 
-	params := make([]types.Type, len(le.Params))
-	for i := range le.Params {
-		params[i] = types.AnyType
+	if expectedType == nil {
+		for i := range params {
+			params[i] = types.AnyType
+		}
 	}
-
 	le.Annotate(types.NewLambdaType(params, retType))
 	return nil
 }
@@ -1059,13 +1074,44 @@ func (sc *SemanticAnalyzer) VisitCallExpr(ce *ast.CallExpr) error {
 			len(ce.Args),
 		))
 	}
+	if len(ce.Args) > len(fn.Args) {
+		sc.addError(sc.errorAt(ce, "function '%s' expects at most %d arguments, got %d",
+			fn.FullPath(),
+			len(fn.Args),
+			len(ce.Args),
+		))
+	}
 
 	// typeVars records, per type-variable name, the first concrete type bound to
 	// it and the argument that bound it, so cross-argument conflicts can be reported.
 	typeVars := map[string]boundTypeVar{}
 
+	// lambdas go last, so their parameters can be typed from the other arguments
+	order := make([]int, 0, len(ce.Args))
 	for i, arg := range ce.Args {
-		if err := arg.Accept(sc); err != nil {
+		if _, ok := arg.(*ast.LambdaExpr); !ok {
+			order = append(order, i)
+		}
+	}
+	for i, arg := range ce.Args {
+		if _, ok := arg.(*ast.LambdaExpr); ok {
+			order = append(order, i)
+		}
+	}
+
+	for _, i := range order {
+		arg := ce.Args[i]
+		var err error
+		if le, ok := arg.(*ast.LambdaExpr); ok {
+			var expected *types.LambdaType
+			if i < len(fn.Args) {
+				expected, _ = sc.substitute(fn.Args[i].Type, typeVars, types.UnknownType).(*types.LambdaType)
+			}
+			err = sc.visitLambda(le, expected)
+		} else {
+			err = arg.Accept(sc)
+		}
+		if err != nil {
 			sc.addError(err)
 		}
 
@@ -1134,31 +1180,31 @@ func (sc *SemanticAnalyzer) unify(param, arg types.Type, bindings map[string]bou
 	}
 }
 
-// rebuilds a type, replacing every bound type variable with the concrete type it was bound to
-// unbound variables become 'any' (deferred to runtime), matching the behaviour of a dynamic argument
-func (sc *SemanticAnalyzer) substitute(t types.Type, bindings map[string]boundTypeVar) types.Type {
+// replaces the type variables in `t` with the types they are bound
+// to, and those that are not bound with `unbound`
+func (sc *SemanticAnalyzer) substitute(t types.Type, bindings map[string]boundTypeVar, unbound types.Type) types.Type {
 	switch ty := t.(type) {
 	case *types.TypeVar:
 		if bound, ok := bindings[ty.Name]; ok {
 			return bound.typ
 		}
-		return types.AnyType
+		return unbound
 	case *types.ArrayType:
-		return types.NewArrayType(sc.substitute(ty.Element, bindings))
+		return types.NewArrayType(sc.substitute(ty.Element, bindings, unbound))
 	case *types.LambdaType:
 		params := make([]types.Type, len(ty.Params))
 		for i, p := range ty.Params {
-			params[i] = sc.substitute(p, bindings)
+			params[i] = sc.substitute(p, bindings, unbound)
 		}
 		var ret types.Type
 		if ty.ReturnType != nil {
-			ret = sc.substitute(ty.ReturnType, bindings)
+			ret = sc.substitute(ty.ReturnType, bindings, unbound)
 		}
 		return types.NewLambdaType(params, ret)
 	case *types.UnionType:
 		members := make([]types.Type, len(ty.Types))
 		for i, m := range ty.Types {
-			members[i] = sc.substitute(m, bindings)
+			members[i] = sc.substitute(m, bindings, unbound)
 		}
 		return types.NewUnionType(members...)
 	default:
@@ -1218,7 +1264,7 @@ func (sc *SemanticAnalyzer) unifyTypeVar(bindings map[string]boundTypeVar, tv *t
 // to union-return narrowing
 func (sc *SemanticAnalyzer) resolveReturnType(fn *types.Func, args []ast.Expr, typeVars map[string]boundTypeVar) types.Type {
 	if containsTypeVar(fn.ReturnType) {
-		return sc.substitute(fn.ReturnType, typeVars)
+		return sc.substitute(fn.ReturnType, typeVars, types.AnyType)
 	}
 	return sc.narrowReturnType(fn, args)
 }

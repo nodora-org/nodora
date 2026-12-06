@@ -1,0 +1,10 @@
+rule LambdaInference {
+    upper = arrays::map([1, 2], |x| strings::upper(x)) // ERROR: strings::upper(str) requires 'str' to be of type string, got number
+    named = arrays::map(["a"], |s| strings::upper(s))
+    dynamic = arrays::map(input.xs, |x| strings::upper(x))
+    nested = arrays::map([[1]], |row| arrays::map(row, |c| strings::upper(c))) // ERROR: strings::upper(str) requires 'str' to be of type string, got number
+    acc = arrays::reduce([1, 2], |sum, x| strings::upper(sum), "")
+    neg = arrays::filter(["a", "b"], |s| -s > 0) // ERROR: operand of '-' must be a 'number', got string
+
+    out n = len(named) + len(dynamic) + len(acc)
+}

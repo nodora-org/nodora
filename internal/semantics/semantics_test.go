@@ -1,8 +1,10 @@
 package semantics
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -94,16 +96,14 @@ func compareErrors(t *testing.T, expected []ExpectedError, actual *SemanticError
 		)
 	}
 
-	unmatched := make([]string, 0, len(actual.Errors))
-	for _, e := range actual.Errors {
-		unmatched = append(unmatched, e.Error())
-	}
+	unmatched := slices.Clone(actual.Errors)
 
 	for _, exp := range expected {
 		found := false
 
-		for i, msg := range unmatched {
-			if strings.Contains(msg, exp.Message) {
+		for i, err := range unmatched {
+			var se *SourceError
+			if errors.As(err, &se) && se.Span.Start.Line == exp.Line && strings.Contains(se.Message, exp.Message) {
 				unmatched = append(unmatched[:i], unmatched[i+1:]...)
 				found = true
 				break
