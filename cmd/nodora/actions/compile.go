@@ -9,8 +9,6 @@ import (
 	"strings"
 
 	"github.com/urfave/cli/v3"
-	"nodora.org/nodora/internal/parser"
-	"nodora.org/nodora/internal/semantics"
 	"nodora.org/nodora/pkg/compiler"
 )
 
@@ -30,22 +28,7 @@ func Compile(ctx context.Context, cmd *cli.Command) error {
 	ruleset, err := c.Compile(string(input))
 
 	if err != nil {
-		switch ce := err.(type) {
-		case *semantics.SemanticErrors:
-			errCount := ce.Count()
-			if errCount > 0 {
-				var sb strings.Builder
-				fmt.Fprintf(&sb, "found %v issue(s) in %v\n\n", errCount, filePath)
-				for _, e := range ce.Errors {
-					fmt.Fprintf(&sb, "> %v:%v\n", filePath, e)
-				}
-				return fmt.Errorf("%v", sb.String())
-			}
-		case *parser.ParserError:
-			return fmt.Errorf("%v:%w", filePath, ce)
-		default:
-			return fmt.Errorf("%v: %w", filePath, ce)
-		}
+		return fmt.Errorf("%v", formatCompileError(filePath, err))
 	}
 
 	rulesetEncoded, err := json.Marshal(ruleset)

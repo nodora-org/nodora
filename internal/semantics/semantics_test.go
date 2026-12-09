@@ -13,10 +13,10 @@ import (
 )
 
 func TestSemantics(t *testing.T) {
-	files, _ := filepath.Glob("testdata/*.rule")
+	files, _ := filepath.Glob("testdata/*.ruleset")
 
 	for _, file := range files {
-		testName := strings.TrimSuffix(filepath.Base(file), ".rule")
+		testName := strings.TrimSuffix(filepath.Base(file), ".ruleset")
 		t.Run(testName, func(t *testing.T) {
 			srcBytes, err := os.ReadFile(file)
 			if err != nil {

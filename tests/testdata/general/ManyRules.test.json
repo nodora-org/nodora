@@ -1,0 +1,10 @@
+[
+  {
+    "strict": true,
+    "rule": "Rule1",
+    "input": {},
+    "expected": {
+      "outputs": {}
+    }
+  }
+]

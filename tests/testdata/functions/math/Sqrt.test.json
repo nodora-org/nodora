@@ -1,0 +1,41 @@
+[
+  {
+    "input": {
+      "x": 144
+    },
+    "expected": {
+      "outputs": {
+        "result": 12
+      }
+    }
+  },
+  {
+    "input": {
+      "x": 0
+    },
+    "expected": {
+      "outputs": {
+        "result": 0
+      }
+    }
+  },
+  {
+    "input": {
+      "x": 2
+    },
+    "expected": {
+      "outputs": {
+        "result": 1.4142135623730951
+      }
+    }
+  },
+  {
+    "strict": true,
+    "input": {
+      "x": -4
+    },
+    "expected": {
+      "outputs": {}
+    }
+  }
+]

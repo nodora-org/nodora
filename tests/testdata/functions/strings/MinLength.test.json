@@ -1,0 +1,21 @@
+[
+  {
+    "input": {
+      "data": ["a", "bcd", "ef"]
+    },
+    "expected": {
+      "outputs": {
+        "result": 1
+      }
+    }
+  },
+  {
+    "strict": true,
+    "input": {
+      "data": []
+    },
+    "expected": {
+      "outputs": {}
+    }
+  }
+]

@@ -1,0 +1,19 @@
+[
+  {
+    "input": {
+      "missing": "hi"
+    },
+    "expected": {
+      "outputs": {
+        "formatted": "x=hi"
+      }
+    }
+  },
+  {
+    "strict": true,
+    "input": {},
+    "expected": {
+      "outputs": {}
+    }
+  }
+]

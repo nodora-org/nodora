@@ -1,0 +1,29 @@
+[
+  {
+    "input": {
+      "threshold": 1
+    },
+    "expected": {
+      "outputs": {
+        "index": 1
+      }
+    }
+  },
+  {
+    "input": {
+      "threshold": 5
+    },
+    "expected": {
+      "outputs": {
+        "index": -1
+      }
+    }
+  },
+  {
+    "strict": true,
+    "input": {},
+    "expected": {
+      "outputs": {}
+    }
+  }
+]

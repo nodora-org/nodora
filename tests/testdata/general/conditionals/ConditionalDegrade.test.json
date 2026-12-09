@@ -1,0 +1,20 @@
+[
+  {
+    "input": { "flag": true },
+    "expected": { "outputs": { "v": "yes" } }
+  },
+  {
+    "input": { "flag": false },
+    "expected": { "outputs": { "v": "no" } }
+  },
+  {
+    "strict": true,
+    "input": {},
+    "expected": { "outputs": {} }
+  },
+  {
+    "strict": true,
+    "input": { "flag": "x" },
+    "expected": { "outputs": {} }
+  }
+]

@@ -1,0 +1,24 @@
+[
+  {
+    "input": { "x": "hello" },
+    "expected": { "outputs": { "y": true } }
+  },
+  {
+    "input": { "x": 150 },
+    "expected": { "outputs": { "y": true } }
+  },
+  {
+    "input": { "x": 50 },
+    "expected": { "outputs": { "y": false } }
+  },
+  {
+    "strict": true,
+    "input": {},
+    "expected": { "outputs": {} }
+  },
+  {
+    "strict": true,
+    "input": { "x": true },
+    "expected": { "outputs": {} }
+  }
+]

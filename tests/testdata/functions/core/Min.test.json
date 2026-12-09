@@ -1,0 +1,31 @@
+[
+  {
+    "input": {
+      "data": [1, 2, 3]
+    },
+    "expected": {
+      "outputs": {
+        "result": 1
+      }
+    }
+  },
+  {
+    "input": {
+      "data": ["banana", "apple", "cherry"]
+    },
+    "expected": {
+      "outputs": {
+        "result": "apple"
+      }
+    }
+  },
+  {
+    "strict": true,
+    "input": {
+      "data": []
+    },
+    "expected": {
+      "outputs": {}
+    }
+  }
+]

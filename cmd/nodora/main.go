@@ -35,6 +35,27 @@ func main() {
 				Action: actions.Compile,
 			},
 			{
+				Name:      "test",
+				Usage:     "Run ruleset tests (<name>.ruleset paired with <name>.test.json)",
+				ArgsUsage: "[paths...]",
+				Flags: []cli.Flag{
+					&cli.StringFlag{
+						Name:  "filter",
+						Usage: "Run only cases whose name matches this regular expression",
+					},
+					&cli.BoolFlag{
+						Name:  "strict",
+						Usage: "Fail on outputs not listed in expected, and treat missing emitted_signals as none",
+					},
+					&cli.BoolFlag{
+						Name:    "verbose",
+						Aliases: []string{"v"},
+						Usage:   "List passing cases too",
+					},
+				},
+				Action: actions.Test,
+			},
+			{
 				Name:      "registry",
 				Usage:     "List available namespaces and functions",
 				ArgsUsage: "[namespace]",

@@ -1,0 +1,21 @@
+[
+  {
+    "input": {
+      "id": 42
+    },
+    "expected": {
+      "outputs": {},
+      "emitted_signals": [{ "name": "SimpleSignal", "args": [42, "id lt 100"] }]
+    }
+  },
+  {
+    "strict": true,
+    "input": {
+      "id": 128
+    },
+    "expected": {
+      "outputs": {},
+      "emitted_signals": []
+    }
+  }
+]

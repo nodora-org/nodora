@@ -1,158 +1,37 @@
 package tests
 
 import (
-	"bytes"
-	"encoding/json"
-	"fmt"
-	"math"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"nodora.org/nodora/pkg/compiler"
-	"nodora.org/nodora/pkg/core"
-	"nodora.org/nodora/pkg/evaluator"
-	"nodora.org/nodora/pkg/nir"
 	_ "nodora.org/nodora/pkg/registry/all"
+	"nodora.org/nodora/pkg/tester"
 )
 
-type TestSample struct {
-	Input         core.ValueMap              `json:"input"`
-	Expected      evaluator.EvaluationResult `json:"expected"`
-	ExpectedError bool                       `json:"err"`
-}
-
 func TestE2E(t *testing.T) {
-	testRoot := "./testdata"
-
-	// Find all test directories
-	err := filepath.Walk(testRoot, func(path string, info os.FileInfo, err error) error {
-		if err != nil {
-			return err
-		}
-
-		if info.IsDir() {
-			return nil
-		}
-
-		if !strings.HasSuffix(path, ".rule") {
-			return nil
-		}
-
-		fileName := strings.TrimSuffix(filepath.Base(path), ".rule")
-		testDir := filepath.Dir(path)
-		inputsPath := filepath.Join(testDir, fileName+".inputs.json")
-		testName := filepath.Base(testDir) + "/" + fileName
-
-		if _, err := os.Stat(inputsPath); os.IsNotExist(err) {
-			t.Logf("Skipping %s: no inputs file found at %s", testName, inputsPath)
-			return nil
-		}
-
-		t.Run(testName, func(t *testing.T) {
-			runTest(t, path, inputsPath, testName)
-		})
-
-		return nil
-	})
-
+	suites, err := tester.Discover([]string{"./testdata"})
 	if err != nil {
-		t.Fatalf("Failed to walk test directory: %v", err)
+		t.Fatalf("failed to discover tests: %v", err)
 	}
-}
-
-func runTest(t *testing.T, rulePath, inputsPath, testName string) {
-	ruleContent, err := os.ReadFile(rulePath)
-	if err != nil {
-		t.Fatalf("Failed to read rule file %s: %v", rulePath, err)
+	if len(suites) == 0 {
+		t.Fatal("no tests found in ./testdata")
 	}
 
-	compiler := compiler.NewCompiler()
-	ruleset, err := compiler.Compile(string(ruleContent))
-	if err != nil {
-		t.Fatalf("Failed to convert rule %s: %v", testName, err)
-	}
+	for _, s := range suites {
+		name := filepath.ToSlash(strings.TrimSuffix(s.RulesetPath, tester.RulesetExt))
+		name = strings.TrimPrefix(name, "testdata/")
 
-	ev := evaluator.NewEvaluator(ruleset)
-
-	inputsContent, err := os.ReadFile(inputsPath)
-	if err != nil {
-		t.Fatalf("Failed to read inputs file %s: %v", inputsPath, err)
-	}
-
-	var testSamples []TestSample
-	if err := json.Unmarshal(inputsContent, &testSamples); err != nil {
-		t.Fatalf("Failed to parse inputs file %s: %v", inputsPath, err)
-	}
-
-	ruleNames := ev.GetRuleNames()
-	if len(ruleNames) == 0 {
-		t.Fatalf("No rules found in %s", testName)
-	}
-
-	for i, tc := range testSamples {
-		t.Run(fmt.Sprintf("sample_%d", i), func(t *testing.T) {
-			result, err := ev.EvaluateRule(ruleNames[0], tc.Input)
-			if tc.ExpectedError && err != nil {
-				return // return early as an error is expected
+		t.Run(name, func(t *testing.T) {
+			res := tester.Run(s, tester.Options{Strict: true})
+			if res.Error != nil {
+				t.Fatal(res.Error)
 			}
-			if err != nil {
-				t.Fatalf("Evaluation error in test %d: %v", i, err)
-			}
-			for key, expectedVal := range tc.Expected.Outputs {
-				actualVal, exists := result.Outputs[key]
-				if !exists {
-					t.Errorf("Test %d: expected output '%s' not found", i, key)
-					continue
+			for _, c := range res.Cases {
+				if !c.Passed() {
+					t.Errorf("%s:\n%s", c.Label(), strings.Join(c.Failures, "\n"))
 				}
-
-				isEqual := compareValues(expectedVal, actualVal)
-				if !isEqual {
-					t.Errorf("Test %d: output '%s' mismatch:\n  expected: %v (%T)\n  actual:   %v (%T)",
-						i, key, expectedVal, expectedVal, actualVal, actualVal)
-				}
-			}
-
-			for key := range result.Outputs {
-				if _, exists := tc.Expected.Outputs[key]; !exists {
-					t.Errorf("Test %d: unexpected output '%s' with value %v", i, key, result.Outputs[key])
-				}
-			}
-
-			expectedSignals := make([]nir.EmittedSignal, 0)
-			if tc.Expected.Signals != nil {
-				expectedSignals = tc.Expected.Signals
-			}
-
-			if !compareValues(result.Signals, expectedSignals) {
-				t.Errorf("Test %d: mismatch in emitted signals (result: %v, expected: %v)",
-					i, result.Signals, expectedSignals)
 			}
 		})
 	}
-}
-
-const EPSILON = 1e-6
-
-func floatEquals(a, b, epsilon float64) bool {
-	return math.Abs(a-b) < epsilon
-}
-
-func compareValues(expected, actual any) bool {
-	switch exp := expected.(type) {
-	case float64:
-		if act, ok := actual.(float64); ok {
-			return floatEquals(exp, act, EPSILON)
-		}
-	}
-
-	expectedJSON, err1 := json.Marshal(expected)
-	actualJSON, err2 := json.Marshal(actual)
-
-	if err1 != nil || err2 != nil {
-		return false
-	}
-
-	return bytes.Equal(actualJSON, expectedJSON)
 }

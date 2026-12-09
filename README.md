@@ -67,6 +67,34 @@ echo '{"age": 21}' | nodora eval -f approval.json --stdin
 }
 ```
 
+## Testing rules
+
+Put test cases for `approval.ruleset` in `approval.test.json`:
+
+```json
+[
+  { "name": "adult is approved", "input": { "age": 21 }, "expected": { "outputs": { "approved": true } } },
+  { "name": "minor is rejected", "input": { "age": 16 }, "expected": { "outputs": { "approved": false } } }
+]
+```
+
+Run them:
+
+```sh
+nodora test approval.ruleset
+```
+
+To run every test under a directory, pass the directory instead, e.g. `nodora test ./rulesets`.
+
+A case can also set:
+
+- `expected.emitted_signals`: signals that must be emitted, in this order.
+- `err`: `true` to expect an evaluation error, or a string the error message must contain.
+- `rule`: the rule to run, when the ruleset has more than one.
+- `strict`: `true` to fail on any output or signal that isn't listed. `--strict` turns this on for every case.
+
+Outputs and signals that aren't listed are ignored unless the case is strict.
+
 ## Development
 
 ```sh

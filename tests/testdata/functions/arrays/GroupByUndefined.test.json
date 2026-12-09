@@ -1,0 +1,21 @@
+[
+  {
+    "input": {
+      "bucket": "all"
+    },
+    "expected": {
+      "outputs": {
+        "result": {
+          "all": [1, 2, 3]
+        }
+      }
+    }
+  },
+  {
+    "strict": true,
+    "input": {},
+    "expected": {
+      "outputs": {}
+    }
+  }
+]

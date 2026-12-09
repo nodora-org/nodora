@@ -1,0 +1,22 @@
+[
+  {
+    "input": {
+      "data": { "a": 1 },
+      "key": "a"
+    },
+    "expected": {
+      "outputs": {
+        "result": 1
+      }
+    }
+  },
+  {
+    "strict": true,
+    "input": {
+      "data": { "a": 1 }
+    },
+    "expected": {
+      "outputs": {}
+    }
+  }
+]

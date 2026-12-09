@@ -1,0 +1,33 @@
+[
+  {
+    "input": {
+      "nums": [1, 2, 3, 4],
+      "min": 3
+    },
+    "expected": {
+      "outputs": {
+        "result": [3, 4]
+      }
+    }
+  },
+  {
+    "input": {
+      "nums": [1, 2],
+      "min": 5
+    },
+    "expected": {
+      "outputs": {
+        "result": []
+      }
+    }
+  },
+  {
+    "strict": true,
+    "input": {
+      "min": 1
+    },
+    "expected": {
+      "outputs": {}
+    }
+  }
+]
