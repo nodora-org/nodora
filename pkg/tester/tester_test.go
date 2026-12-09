@@ -260,3 +260,40 @@ func TestEqual(t *testing.T) {
 		}
 	}
 }
+
+func TestRunSchema(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "shared.schema"), "Item { price: number }")
+	writeFile(t, filepath.Join(dir, "Sample.ruleset"), "rule R for Order { out total = input.item.price }")
+	writeFile(t, filepath.Join(dir, "Sample.test.json"), `[
+	  { "name": "typed", "input": { "item": { "price": 3 } }, "expected": { "outputs": { "total": 3 } } }
+	]`)
+
+	suites, err := Discover([]string{dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := suites[0]
+
+	// without the sibling schema, the rule's schema is missing
+	res := Run(s, Options{})
+	if res.Error == nil || !strings.Contains(res.Error.Error(), "no schema was provided") {
+		t.Fatalf("without schemas: want a compile error, got %v", res.Error)
+	}
+
+	// the sibling schema is found by Discover and can use types from shared files
+	writeFile(t, filepath.Join(dir, "Sample.schema"), "Order { item: Item }")
+	suites, err = Discover([]string{dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s = suites[0]
+	if filepath.Base(s.SchemaPath) != "Sample.schema" {
+		t.Fatalf("sibling schema not discovered: %+v", s)
+	}
+	shared := filepath.Join(dir, "shared.schema")
+	assertCases(t, s, Options{SchemaFiles: []string{shared}}, map[string]string{"typed": ""})
+
+	// passing the sibling explicitly as well does not declare its types twice
+	assertCases(t, s, Options{SchemaFiles: []string{shared, s.SchemaPath}}, map[string]string{"typed": ""})
+}

@@ -30,6 +30,7 @@ var keywords = map[string]int{
 	"false":  FALSE,
 	"null":   NULL,
 	"match":  MATCH,
+	"for":    FOR,
 }
 
 // NewLexer creates a new lexer for the given input string.

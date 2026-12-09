@@ -1,0 +1,14 @@
+signal Review(city)
+
+rule Approval for Applicant {
+    adult = input.age >= 18
+    big_orders = arrays::filter(input.orders, |o| o.total > 100)
+
+    out approved = adult && len(big_orders) == 0
+    out city = input.home.city
+    out zip = input.home.zip
+    out total = sum(arrays::map(input.orders, |o| o.total))
+    out legacy = input["legacy-id"]
+
+    emit Review(input.home.city) when !approved
+}

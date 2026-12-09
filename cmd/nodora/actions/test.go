@@ -23,6 +23,12 @@ func Test(ctx context.Context, cmd *cli.Command) error {
 	}
 	verbose := cmd.Bool("verbose")
 
+	// report errors in shared schemas once, not for every suite
+	if _, err := loadSchemas(cmd); err != nil {
+		return err
+	}
+	opts.SchemaFiles = cmd.StringSlice("schema")
+
 	suites, err := tester.Discover(cmd.Args().Slice())
 	if err != nil {
 		return err

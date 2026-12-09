@@ -7,6 +7,7 @@ import (
 
 	"nodora.org/nodora/internal/ast"
 	"nodora.org/nodora/pkg/registry"
+	"nodora.org/nodora/pkg/schema"
 	"nodora.org/nodora/pkg/types"
 )
 
@@ -70,6 +71,7 @@ func (se *SemanticErrors) Error() string {
 
 type SemanticAnalyzer struct {
 	Registry  *registry.Registry
+	Schemas   *schema.Set
 	scopes    []*scope
 	errors    SemanticErrors
 	lines     []string
@@ -86,19 +88,27 @@ func NewSemanticAnalyzer(src string) *SemanticAnalyzer {
 }
 
 func newScope(parent *scope) *scope {
-	input := &ast.ReservedObject{Name: "input"}
-	input.Annotate(types.ObjectType)
-
 	symbols := make(map[string]*symbol)
-	symbols[input.Name] = &symbol{
-		Name:  input.Name,
-		Type:  types.ObjectType,
-		Kind:  symbolKindReserved,
-		Value: input,
+	// nested scopes share their parent's input (which may be typed)
+	if parent != nil {
+		symbols["input"] = parent.symbols["input"]
+	} else {
+		symbols["input"] = inputSymbol(types.ObjectType)
 	}
 	return &scope{
 		symbols: symbols,
 		parent:  parent,
+	}
+}
+
+func inputSymbol(typ types.Type) *symbol {
+	input := &ast.ReservedObject{Name: "input"}
+	input.Annotate(typ)
+	return &symbol{
+		Name:  input.Name,
+		Type:  typ,
+		Kind:  symbolKindReserved,
+		Value: input,
 	}
 }
 
@@ -410,6 +420,12 @@ func (sc *SemanticAnalyzer) VisitRule(r *ast.Rule) error {
 	}
 
 	sc.pushScope()
+	if r.Schema != "" {
+		if rec := sc.ruleSchema(r); rec != nil {
+			sc.currentScope().symbols["input"] = inputSymbol(rec)
+		}
+	}
+
 	for _, stmt := range r.Statements {
 		if err := stmt.Accept(sc); err != nil {
 			sc.addError(err)
@@ -418,6 +434,32 @@ func (sc *SemanticAnalyzer) VisitRule(r *ast.Rule) error {
 
 	sc.popScope()
 	return nil
+}
+
+func (sc *SemanticAnalyzer) ruleSchema(r *ast.Rule) *types.RecordType {
+	if sc.Schemas == nil {
+		sc.addError(sc.errorAt(r.SchemaSpan, "rule '%s' uses schema '%s', but no schema was provided", r.Name, r.Schema))
+		return nil
+	}
+	rec, ok := sc.Schemas.Lookup(r.Schema)
+	if !ok {
+		sc.addError(sc.errorAt(r.SchemaSpan, "unknown schema '%s'", r.Schema))
+		return nil
+	}
+	return rec
+}
+
+func (sc *SemanticAnalyzer) propertyType(base types.Type, expr ast.Expr, field string) types.Type {
+	rec, ok := base.(*types.RecordType)
+	if !ok {
+		return sc.getPropertyType(expr, field)
+	}
+	if f, ok := rec.Field(field); ok {
+		return f.Type
+	}
+	_, path := sc.resolveExpr(expr)
+	sc.addError(sc.errorAt(expr, "unknown property '%s' on '%s' (%s)", field, path, rec.String()))
+	return types.UnknownType
 }
 
 func (sc *SemanticAnalyzer) VisitAssignment(a *ast.Assignment) error {
@@ -765,8 +807,7 @@ func (sc *SemanticAnalyzer) VisitSelectorExpr(se *ast.SelectorExpr) error {
 		return nil
 	}
 
-	propertyType := sc.getPropertyType(se.Expr, se.Field)
-	se.Annotate(propertyType)
+	se.Annotate(sc.propertyType(baseType, se.Expr, se.Field))
 	return nil
 }
 
@@ -955,7 +996,7 @@ func (sc *SemanticAnalyzer) VisitIndexExpr(ie *ast.IndexExpr) error {
 		}
 
 		if strLit, ok := resolvedIdx.(*ast.StringLiteral); ok {
-			ie.Annotate(sc.getPropertyType(ie.Expr, strLit.Value))
+			ie.Annotate(sc.propertyType(baseType, ie.Expr, strLit.Value))
 		} else {
 			ie.Annotate(types.AnyType)
 		}

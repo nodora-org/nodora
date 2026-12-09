@@ -67,6 +67,10 @@ func (t *SimpleType) IsAssignableFrom(other Type) bool {
 	if t.kind == AnyKind {
 		return true
 	}
+	// an object with known fields is still an object
+	if _, ok := other.(*RecordType); ok && t.kind == ObjectKind {
+		return true
+	}
 	if union, ok := other.(*UnionType); ok {
 		for _, member := range union.Types {
 			if t.IsAssignableFrom(member) {

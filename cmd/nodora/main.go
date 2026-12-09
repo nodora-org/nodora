@@ -31,6 +31,10 @@ func main() {
 				Flags: []cli.Flag{
 					&cli.StringFlag{Name: "file", Aliases: []string{"f"}, Required: true},
 					&cli.StringFlag{Name: "output", Aliases: []string{"o"}},
+					&cli.StringSliceFlag{
+						Name:  "schema",
+						Usage: "Schema file for rules that use them (can be repeated)",
+					},
 				},
 				Action: actions.Compile,
 			},
@@ -39,6 +43,10 @@ func main() {
 				Usage:     "Run ruleset tests (<name>.ruleset paired with <name>.test.json)",
 				ArgsUsage: "[paths...]",
 				Flags: []cli.Flag{
+					&cli.StringSliceFlag{
+						Name:  "schema",
+						Usage: "Schema file for rules that use them (can be repeated)",
+					},
 					&cli.StringFlag{
 						Name:  "filter",
 						Usage: "Run only cases whose name matches this regular expression",

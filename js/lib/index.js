@@ -124,8 +124,11 @@ class Engine {
     return this;
   }
 
-  compile(src) {
-    const result = globalThis.__nodoraCompile(this.engineId, src);
+  compile(src, { schemas } = {}) {
+    if (schemas !== undefined) {
+      assertType(schemas, "object", "schemas must be an object");
+    }
+    const result = globalThis.__nodoraCompile(this.engineId, src, schemas);
     if (result.error) {
       throw typeof result.error === "string"
         ? new Error(result.error)

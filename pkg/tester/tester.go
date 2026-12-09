@@ -18,11 +18,14 @@ import (
 	"nodora.org/nodora/pkg/core"
 	"nodora.org/nodora/pkg/evaluator"
 	"nodora.org/nodora/pkg/nir"
+	"nodora.org/nodora/pkg/schema"
 )
 
 const RulesetExt = ".ruleset"
 
 const TestExt = ".test.json"
+
+const SchemaExt = ".schema"
 
 const floatEpsilon = 1e-9
 
@@ -43,6 +46,7 @@ type expectation struct {
 type Suite struct {
 	RulesetPath string
 	TestPath    string
+	SchemaPath  string
 }
 
 type CaseResult struct {
@@ -69,7 +73,8 @@ type SuiteResult struct {
 }
 
 type Options struct {
-	Filter *regexp.Regexp
+	SchemaFiles []string
+	Filter      *regexp.Regexp
 	// strict requires outputs and emitted signals to match exactly, so a
 	// missing "outputs" or "emitted_signals" means none are expected
 	Strict bool
@@ -89,6 +94,9 @@ func Discover(paths []string) ([]Suite, error) {
 		}
 		if !seen[key] {
 			seen[key] = true
+			if schemaPath := strings.TrimSuffix(s.RulesetPath, RulesetExt) + SchemaExt; isFile(schemaPath) {
+				s.SchemaPath = schemaPath
+			}
 			suites = append(suites, s)
 		}
 	}
@@ -140,18 +148,20 @@ func isRulesetFile(path string) bool {
 	return filepath.Ext(path) == RulesetExt
 }
 
+func isFile(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir()
+}
+
 func findTestFile(rulesetPath string) (string, bool) {
 	candidate := strings.TrimSuffix(rulesetPath, filepath.Ext(rulesetPath)) + TestExt
-	if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
-		return candidate, true
-	}
-	return "", false
+	return candidate, isFile(candidate)
 }
 
 func suiteForFile(path string) (Suite, error) {
 	if strings.HasSuffix(path, TestExt) {
 		base := strings.TrimSuffix(path, TestExt)
-		if info, err := os.Stat(base + RulesetExt); err == nil && !info.IsDir() {
+		if isFile(base + RulesetExt) {
 			return Suite{RulesetPath: base + RulesetExt, TestPath: path}, nil
 		}
 		return Suite{}, fmt.Errorf("%s: no matching ruleset file (expected %s%s)", path, base, RulesetExt)
@@ -188,7 +198,15 @@ func Run(s Suite, opts Options) SuiteResult {
 		return res
 	}
 
-	ruleset, err := compiler.NewCompiler().Compile(string(src))
+	schemas, err := loadSchemas(s, opts.SchemaFiles)
+	if err != nil {
+		res.Error = err
+		return res
+	}
+
+	c := compiler.NewCompiler()
+	c.Schemas = schemas
+	ruleset, err := c.Compile(string(src))
 	if err != nil {
 		res.Error = &CompileError{Err: err}
 		return res
@@ -215,6 +233,28 @@ func Run(s Suite, opts Options) SuiteResult {
 	}
 
 	return res
+}
+
+func loadSchemas(s Suite, files []string) (*schema.Set, error) {
+	paths := slices.Clone(files)
+	if s.SchemaPath != "" && !containsPath(paths, s.SchemaPath) {
+		paths = append(paths, s.SchemaPath)
+	}
+	if len(paths) == 0 {
+		return nil, nil
+	}
+	return schema.Load(paths...)
+}
+
+func containsPath(paths []string, path string) bool {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return slices.Contains(paths, path)
+	}
+	return slices.ContainsFunc(paths, func(p string) bool {
+		a, err := filepath.Abs(p)
+		return err == nil && a == abs
+	})
 }
 
 type CompileError struct{ Err error }

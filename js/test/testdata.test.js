@@ -93,7 +93,12 @@ for (const { testName, rulePath, testPath } of testFiles) {
     const ruleContent = readFileSync(rulePath, "utf8");
     const testSamples = JSON.parse(readFileSync(testPath, "utf8"));
 
-    const ruleset = engine.compile(ruleContent);
+    const schemaPath = rulePath.replace(/\.ruleset$/, ".schema");
+    const schemas = existsSync(schemaPath)
+      ? { [basename(schemaPath)]: readFileSync(schemaPath, "utf8") }
+      : undefined;
+
+    const ruleset = engine.compile(ruleContent, { schemas });
     const ruleNames = Object.keys(ruleset.rules || {}).sort();
 
     test.each(testSamples.map((tc, i) => [tc.name ?? `case #${i + 1}`, tc]))(

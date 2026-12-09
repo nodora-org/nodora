@@ -7,12 +7,16 @@ import (
 	"nodora.org/nodora/internal/semantics"
 	"nodora.org/nodora/pkg/nir"
 	"nodora.org/nodora/pkg/registry"
+	"nodora.org/nodora/pkg/schema"
 )
 
 type Compiler struct {
 	// Resolves the functions the source calls, nil being the global registry.
 	// It is not part of the compiled ruleset: an evaluator has its own.
 	Registry *registry.Registry
+	// Resolves the schemas rules may name. Nil means none were
+	// provided, so rules that name a schema fail to compile.
+	Schemas *schema.Set
 }
 
 func NewCompiler() *Compiler {
@@ -32,6 +36,7 @@ func (c *Compiler) Compile(src string) (*nir.Ruleset, error) {
 
 	analyzer := semantics.NewSemanticAnalyzer(src)
 	analyzer.Registry = r
+	analyzer.Schemas = c.Schemas
 	if err := analyzer.Analyze(p); err != nil {
 		return nil, err
 	}
