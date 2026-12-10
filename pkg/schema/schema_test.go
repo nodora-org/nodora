@@ -86,6 +86,7 @@ func TestCompileErrors(t *testing.T) {
 		{"unexpected character", []string{"A { x: string; }"}, `unexpected character ';'`},
 		{"duplicate field", []string{"A { x: string, x: number }"}, `duplicate field "x"`},
 		{"duplicate type", []string{"A { x: string }", "A { y: string }"}, `s1:1:1: type "A" is already declared at s0:1:1`},
+		{"builtin name", []string{"A { x: string }\nstring { x: number }"}, `s0:2:1: "string" is a builtin type and cannot be declared`},
 		{"self reference", []string{"A { a: A }"}, `recursive type "A" is not supported`},
 		{"indirect recursion", []string{"A { b: array<B> }", "B { a: A|null }"}, "recursive type"},
 	}

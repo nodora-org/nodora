@@ -8,6 +8,7 @@ import (
 
 	"nodora.org/nodora/pkg/core"
 	"nodora.org/nodora/pkg/registry"
+	"nodora.org/nodora/pkg/schema"
 	"nodora.org/nodora/pkg/types"
 )
 
@@ -17,6 +18,7 @@ type Ruleset struct {
 	Metadata Metadata          `json:"meta"`
 	Signals  map[string]Signal `json:"signals"`
 	Rules    map[string]Rule   `json:"rules"`
+	Schemas  *schema.Set       `json:"schemas,omitempty"`
 }
 
 func (p *Ruleset) GetSignal(name string) (*Signal, bool) {
@@ -51,6 +53,7 @@ type Rule struct {
 	Outputs  map[string]Output `json:"outputs"`
 	Symslots int               `json:"symslots"`
 	Ops      []Op              `json:"ops"`
+	Schema   string            `json:"schema,omitempty"`
 }
 
 type EvaluationContext struct {

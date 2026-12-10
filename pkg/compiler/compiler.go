@@ -1,6 +1,9 @@
 package compiler
 
 import (
+	"maps"
+	"slices"
+
 	"nodora.org/nodora/internal/optimizer"
 	"nodora.org/nodora/internal/optimizer/passes"
 	"nodora.org/nodora/internal/parser"
@@ -46,6 +49,9 @@ func (c *Compiler) Compile(src string) (*nir.Ruleset, error) {
 	if err != nil {
 		return nil, err
 	}
+	if ruleset.Schemas, err = c.inputSchemas(ruleset); err != nil {
+		return nil, err
+	}
 
 	folding := passes.NewConstantFolding()
 	folding.Registry = r
@@ -60,4 +66,17 @@ func (c *Compiler) Compile(src string) (*nir.Ruleset, error) {
 	}
 
 	return ruleset, nil
+}
+
+func (c *Compiler) inputSchemas(ruleset *nir.Ruleset) (*schema.Set, error) {
+	var names []string
+	for _, name := range slices.Sorted(maps.Keys(ruleset.Rules)) {
+		if s := ruleset.Rules[name].Schema; s != "" {
+			names = append(names, s)
+		}
+	}
+	if len(names) == 0 {
+		return nil, nil
+	}
+	return c.Schemas.Subset(names...)
 }

@@ -7,14 +7,15 @@ import (
 	"strings"
 )
 
-// pos is a position in a schema file. Lines start at 1 and columns at 0, like
-// positions in rulesets.
 type pos struct {
 	file      string
 	line, col int
 }
 
 func (p pos) String() string {
+	if p.line == 0 {
+		return p.file
+	}
 	return fmt.Sprintf("%s:%d:%d", p.file, p.line, p.col+1)
 }
 
@@ -23,7 +24,8 @@ func (p pos) errorf(format string, args ...any) error {
 }
 
 // Error is a problem in a schema file. Line starts at 1 and Col at 0, like
-// positions in rulesets; Error() prints the column starting at 1.
+// positions in rulesets; Error() prints the column starting at 1. For schemas
+// decoded from JSON, File is the location in the JSON and Line is 0.
 type Error struct {
 	File    string
 	Line    int
@@ -32,10 +34,9 @@ type Error struct {
 }
 
 func (e *Error) Error() string {
-	return fmt.Sprintf("%s:%d:%d: %s", e.File, e.Line, e.Col+1, e.Message)
+	return pos{file: e.File, line: e.Line, col: e.Col}.String() + ": " + e.Message
 }
 
-// Errors returns the schema errors in err, which may join several of them.
 func Errors(err error) []*Error {
 	var out []*Error
 	var collect func(error)

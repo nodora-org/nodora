@@ -3,24 +3,33 @@
     "name": "adult with small orders is approved",
     "input": {
       "age": 30,
-      "home": { "city": "Zagreb", "zip": "10000" },
+      "home": { "city": "Springfield", "zip": "12345" },
       "orders": [{ "total": 40, "currency": "EUR" }, { "total": 60, "currency": "EUR" }],
       "legacy-id": "L-1"
     },
     "expected": {
-      "outputs": { "approved": true, "city": "Zagreb", "zip": "10000", "total": 100, "legacy": "L-1" }
+      "outputs": { "approved": true, "city": "Springfield", "zip": "12345", "total": 100, "legacy": "L-1" }
     }
   },
   {
     "name": "optional fields propagate undefined",
     "input": {
       "age": 16,
-      "home": { "city": "Split" },
+      "home": { "city": "Shelbyville" },
       "orders": [{ "total": 150, "currency": "EUR" }]
     },
     "expected": {
-      "outputs": { "approved": false, "city": "Split", "total": 150 },
-      "emitted_signals": [{ "name": "Review", "args": ["Split"] }]
+      "outputs": { "approved": false, "city": "Shelbyville", "total": 150 },
+      "emitted_signals": [{ "name": "Review", "args": ["Shelbyville"] }]
     }
+  },
+  {
+    "name": "input that does not match the schema is rejected",
+    "input": {
+      "age": "30",
+      "home": {},
+      "orders": [{ "total": 40, "currency": "EUR" }]
+    },
+    "err": "input does not match schema Applicant"
   }
 ]

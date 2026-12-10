@@ -67,12 +67,24 @@ const schemas = {
 
 test("compile with schemas", async () => {
   const engine = await createEngine();
-  const src = 'rule R for Applicant { out x = input.home.city == "Zagreb" }';
+  const src = 'rule R for Applicant { out x = input.home.city == "Springfield" }';
   const ruleset = engine.compile(src, { schemas });
 
   const evaluator = engine.createEvaluator(ruleset);
-  const result = evaluator.evaluate("R", { age: 1, home: { city: "Zagreb" } });
+  const result = evaluator.evaluate("R", { age: 1, home: { city: "Springfield" } });
   expect(result.outputs).toEqual({ x: true });
+  evaluator.destroy();
+});
+
+test("input is checked against the schema", async () => {
+  const engine = await createEngine();
+  const ruleset = engine.compile("rule R for Applicant { out x = input.age }", { schemas });
+  const input = { age: "1", home: {} };
+
+  const evaluator = engine.createEvaluator(ruleset);
+  expect(() => evaluator.evaluate("R", input)).toThrow(
+    "input does not match schema Applicant:\n  input.age: expected number, got string\n  input.home.city: missing required field",
+  );
   evaluator.destroy();
 });
 

@@ -41,6 +41,40 @@ func (s *Set) Names() []string {
 	return names
 }
 
+// Returns the named types and every named type they refer to.
+func (s *Set) Subset(names ...string) (*Set, error) {
+	out := &Set{types: map[string]*types.RecordType{}}
+	var add func(t types.Type)
+	add = func(t types.Type) {
+		switch t := t.(type) {
+		case *types.RecordType:
+			if t.Name != "" {
+				if _, ok := out.types[t.Name]; ok {
+					return
+				}
+				out.types[t.Name] = t
+			}
+			for _, f := range t.Fields {
+				add(f.Type)
+			}
+		case *types.ArrayType:
+			add(t.Element)
+		case *types.UnionType:
+			for _, m := range t.Types {
+				add(m)
+			}
+		}
+	}
+	for _, name := range names {
+		r, ok := s.Lookup(name)
+		if !ok {
+			return nil, fmt.Errorf("unknown schema %q", name)
+		}
+		add(r)
+	}
+	return out, nil
+}
+
 // Reads and compiles schema files. All files share one namespace.
 func Load(paths ...string) (*Set, error) {
 	sources := make([]Source, 0, len(paths))
@@ -57,20 +91,26 @@ func Load(paths ...string) (*Set, error) {
 // Parses the sources and resolves named types across all of them.
 func Compile(sources ...Source) (*Set, error) {
 	var decls []*decl
-	declared := map[string]*decl{}
-
 	for _, src := range sources {
 		file, err := parse(src)
 		if err != nil {
 			return nil, err
 		}
-		for _, d := range file {
-			if prev, ok := declared[d.name]; ok {
-				return nil, d.pos.errorf("type %q is already declared at %s", d.name, prev.pos)
-			}
-			declared[d.name] = d
-			decls = append(decls, d)
+		decls = append(decls, file...)
+	}
+	return build(decls)
+}
+
+func build(decls []*decl) (*Set, error) {
+	declared := map[string]*decl{}
+	for _, d := range decls {
+		if _, err := types.Parse(d.name); err == nil {
+			return nil, d.pos.errorf("%q is a builtin type and cannot be declared", d.name)
 		}
+		if prev, ok := declared[d.name]; ok {
+			return nil, d.pos.errorf("type %q is already declared at %s", d.name, prev.pos)
+		}
+		declared[d.name] = d
 	}
 
 	r := &resolver{declared: declared, set: &Set{types: map[string]*types.RecordType{}}}
