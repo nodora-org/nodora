@@ -112,7 +112,7 @@ func (e *Evaluator) EvaluateRule(ruleName string, input core.ValueMap) (*Evaluat
 		return nil, e.prepareErr
 	}
 
-	rule, ok := e.ruleset.GetRule(ruleName)
+	rule, ok := e.ruleset.Rules[ruleName]
 	if !ok {
 		return nil, fmt.Errorf("rule not found: %s", ruleName)
 	}
@@ -146,7 +146,7 @@ func (e *Evaluator) EvaluateRule(ruleName string, input core.ValueMap) (*Evaluat
 			if recorder == nil {
 				return nil, err
 			}
-			trace := nir.NewTrace(ruleName, rule, input, evalCtx, recorder.Root())
+			trace := newTrace(ruleName, rule, input, evalCtx, recorder)
 			return &EvaluationResult{Trace: trace}, err
 		}
 	}
@@ -173,10 +173,14 @@ func (e *Evaluator) EvaluateRule(ruleName string, input core.ValueMap) (*Evaluat
 	}
 
 	if recorder != nil {
-		result.Trace = nir.NewTrace(ruleName, rule, input, evalCtx, recorder.Root())
+		result.Trace = newTrace(ruleName, rule, input, evalCtx, recorder)
 	}
 
 	return result, nil
+}
+
+func newTrace(ruleName string, rule nir.Rule, input core.ValueMap, ctx *nir.EvaluationContext, recorder *nir.Recorder) *nir.Trace {
+	return nir.NewTrace(ruleName, &rule, input, ctx, recorder.Root())
 }
 
 // Returns a pooled slot buffer, stored as a pointer to avoid boxing the slice.
