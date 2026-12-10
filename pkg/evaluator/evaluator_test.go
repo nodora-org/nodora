@@ -16,6 +16,7 @@ import (
 	"nodora.org/nodora/pkg/nir"
 	"nodora.org/nodora/pkg/registry"
 	_ "nodora.org/nodora/pkg/registry/all"
+	"nodora.org/nodora/pkg/schema"
 )
 
 // compiles src with r, nil being the global registry
@@ -119,6 +120,58 @@ func TestEvaluateRuleErrors(t *testing.T) {
 
 	// a failure does not affect later evaluations
 	expectEqual(t, evaluate(t, ev, "Works", map[string]any{"x": 1}).Outputs, map[string]any{"x": 1.0})
+}
+
+func TestInputSchema(t *testing.T) {
+	set, err := schema.Compile(schema.Source{Name: "sample.schema", Content: "Sample { x: number }"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := compiler.NewCompiler()
+	c.Schemas = set
+	ruleset, err := c.Compile(`
+		signal S()
+		rule Typed for Sample { emit S() out x = input.x }
+		rule Untyped { out x = input.x }
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// the schemas go with the ruleset, as when it is loaded from a file
+	data, err := json.Marshal(ruleset)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var loaded nir.Ruleset
+	if err := json.Unmarshal(data, &loaded); err != nil {
+		t.Fatal(err)
+	}
+
+	ev := evaluator.NewEvaluator(&loaded)
+	calls := 0
+	ev.OnSignal("S", func([]any) error { calls++; return nil })
+
+	expectEqual(t, evaluate(t, ev, "Typed", map[string]any{"x": 1}).Outputs, map[string]any{"x": 1.0})
+
+	// invalid input fails before the rule runs, so nothing is emitted
+	_, err = ev.EvaluateRule("Typed", core.ValueMap{"x": core.V("1")})
+	expectError(t, err, "input.x: expected number, got string")
+	if calls != 1 {
+		t.Errorf("listener called %d times, want once", calls)
+	}
+	var validationErr *schema.ValidationError
+	if !errors.As(err, &validationErr) || validationErr.Schema != "Sample" {
+		t.Errorf("want a ValidationError for Sample, got %v", err)
+	}
+
+	// rules without a schema take any input
+	expectEqual(t, evaluate(t, ev, "Untyped", map[string]any{"x": "1"}).Outputs, map[string]any{"x": "1"})
+}
+
+func TestUnknownInputSchema(t *testing.T) {
+	ev := evaluator.NewEvaluator(&nir.Ruleset{Rules: map[string]nir.Rule{"R": {Symslots: 1, Schema: "Missing"}}})
+	_, err := ev.EvaluateRule("R", core.ValueMap{})
+	expectError(t, err, `rule R: unknown schema "Missing"`)
 }
 
 func TestInvalidRuleset(t *testing.T) {

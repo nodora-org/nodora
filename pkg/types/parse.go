@@ -48,6 +48,8 @@ func Parse(s string) (Type, error) {
 		return ObjectType, nil
 	case "any":
 		return AnyType, nil
+	case "null":
+		return NullType, nil
 	case "array":
 		return NewArrayType(AnyType), nil
 	case "":

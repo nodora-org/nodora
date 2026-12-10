@@ -72,6 +72,8 @@ type Rule struct {
 	Span
 	Name       string
 	Statements []Statement
+	Schema     string // empty when the rule has no schema
+	SchemaSpan Span
 }
 
 func (r *Rule) Accept(visitor Visitor) error {

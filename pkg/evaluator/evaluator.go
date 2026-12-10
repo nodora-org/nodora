@@ -10,6 +10,7 @@ import (
 	"nodora.org/nodora/pkg/core"
 	"nodora.org/nodora/pkg/nir"
 	"nodora.org/nodora/pkg/registry"
+	"nodora.org/nodora/pkg/schema"
 )
 
 type SignalListener interface {
@@ -35,6 +36,7 @@ type Evaluator struct {
 	prepareOnce     sync.Once
 	prepareErr      error
 	funcs           nir.Funcs
+	validators      map[string]*schema.Validator // rules with a schema, by name
 	signalWG        *sync.WaitGroup
 }
 
@@ -85,7 +87,23 @@ func (e *Evaluator) prepare() {
 	if r == nil {
 		r = registry.Global()
 	}
-	e.funcs, e.prepareErr = e.ruleset.PrepareWith(r)
+	if e.funcs, e.prepareErr = e.ruleset.PrepareWith(r); e.prepareErr != nil {
+		return
+	}
+
+	e.validators = map[string]*schema.Validator{}
+	for _, name := range slices.Sorted(maps.Keys(e.ruleset.Rules)) {
+		rule := e.ruleset.Rules[name]
+		if rule.Schema == "" {
+			continue
+		}
+		t, ok := e.ruleset.Schemas.Lookup(rule.Schema)
+		if !ok {
+			e.prepareErr = fmt.Errorf("rule %s: unknown schema %q", name, rule.Schema)
+			return
+		}
+		e.validators[name] = schema.NewValidator(t)
+	}
 }
 
 func (e *Evaluator) EvaluateRule(ruleName string, input core.ValueMap) (*EvaluationResult, error) {
@@ -94,9 +112,14 @@ func (e *Evaluator) EvaluateRule(ruleName string, input core.ValueMap) (*Evaluat
 		return nil, e.prepareErr
 	}
 
-	rule, ok := e.ruleset.GetRule(ruleName)
+	rule, ok := e.ruleset.Rules[ruleName]
 	if !ok {
 		return nil, fmt.Errorf("rule not found: %s", ruleName)
+	}
+	if v := e.validators[ruleName]; v != nil {
+		if err := v.Validate(input); err != nil {
+			return nil, err
+		}
 	}
 
 	ptr := e.acquireSlots(rule.Symslots)
@@ -123,7 +146,7 @@ func (e *Evaluator) EvaluateRule(ruleName string, input core.ValueMap) (*Evaluat
 			if recorder == nil {
 				return nil, err
 			}
-			trace := nir.NewTrace(ruleName, rule, input, evalCtx, recorder.Root())
+			trace := newTrace(ruleName, rule, input, evalCtx, recorder)
 			return &EvaluationResult{Trace: trace}, err
 		}
 	}
@@ -150,10 +173,14 @@ func (e *Evaluator) EvaluateRule(ruleName string, input core.ValueMap) (*Evaluat
 	}
 
 	if recorder != nil {
-		result.Trace = nir.NewTrace(ruleName, rule, input, evalCtx, recorder.Root())
+		result.Trace = newTrace(ruleName, rule, input, evalCtx, recorder)
 	}
 
 	return result, nil
+}
+
+func newTrace(ruleName string, rule nir.Rule, input core.ValueMap, ctx *nir.EvaluationContext, recorder *nir.Recorder) *nir.Trace {
+	return nir.NewTrace(ruleName, &rule, input, ctx, recorder.Root())
 }
 
 // Returns a pooled slot buffer, stored as a pointer to avoid boxing the slice.

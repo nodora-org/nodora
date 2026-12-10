@@ -24,7 +24,13 @@ func Compile(ctx context.Context, cmd *cli.Command) error {
 		input = data
 	}
 
+	schemas, err := loadSchemas(cmd)
+	if err != nil {
+		return err
+	}
+
 	c := compiler.NewCompiler()
+	c.Schemas = schemas
 	ruleset, err := c.Compile(string(input))
 
 	if err != nil {

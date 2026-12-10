@@ -10,6 +10,7 @@ import (
 
 	"nodora.org/nodora/internal/parser"
 	_ "nodora.org/nodora/pkg/registry/all"
+	"nodora.org/nodora/pkg/schema"
 )
 
 func TestSemantics(t *testing.T) {
@@ -33,6 +34,17 @@ func TestSemantics(t *testing.T) {
 			}
 
 			analyzer := NewSemanticAnalyzer(src)
+
+			// a sibling <name>.schema provides the schemas rules may use
+			schemaPath := strings.TrimSuffix(file, ".ruleset") + ".schema"
+			if _, err := os.Stat(schemaPath); err == nil {
+				schemas, err := schema.Load(schemaPath)
+				if err != nil {
+					t.Fatal(err)
+				}
+				analyzer.Schemas = schemas
+			}
+
 			err = analyzer.Analyze(program)
 
 			if err == nil && len(expected) > 0 {

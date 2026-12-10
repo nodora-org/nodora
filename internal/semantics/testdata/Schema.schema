@@ -1,0 +1,12 @@
+Address {
+  city: string
+  zip?: string
+}
+
+Applicant {
+  age: number
+  name: string
+  home: Address
+  orders: array<{ total: number }>
+  "legacy-id"?: string
+}

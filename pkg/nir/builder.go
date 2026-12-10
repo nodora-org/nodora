@@ -147,6 +147,7 @@ func (b *Builder) buildRule(rule *ast.Rule) (Rule, error) {
 	}
 
 	result.Symslots = b.symIndex
+	result.Schema = rule.Schema
 	result.Ops = b.ops
 
 	return result, nil

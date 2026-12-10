@@ -1,0 +1,22 @@
+rule Typed for Applicant {
+    adult  = input.age >= 18
+    city   = input.home.city
+    zip    = input.home.zip
+    totals = arrays::map(input.orders, |o| o.total)
+    first  = input.orders[0].total
+    legacy = input["legacy-id"]
+
+    typo     = input.agee                            // ERROR: unknown property 'agee' on 'input' (Applicant)
+    nested   = input.home.cty                        // ERROR: unknown property 'cty' on 'input.home' (Address)
+    lambda   = arrays::map(input.orders, |o| o.totl) // ERROR: unknown property 'totl' on 'o'
+    indexed  = input["nope"]                         // ERROR: unknown property 'nope' on 'input' (Applicant)
+    wrongArg = strings::upper(input.age)             // ERROR: requires 'str' to be of type string, got number
+}
+
+rule Untyped {
+    anything = input.whatever.deep
+}
+
+rule Unknown for Nope { // ERROR: unknown schema 'Nope'
+    x = input.whatever
+}

@@ -18,6 +18,7 @@ import (
 	"nodora.org/nodora/pkg/nir"
 	"nodora.org/nodora/pkg/registry"
 	_ "nodora.org/nodora/pkg/registry/all"
+	"nodora.org/nodora/pkg/schema"
 )
 
 var (
@@ -67,10 +68,34 @@ func newEngine() *engine {
 	return &engine{registry: registry.New()}
 }
 
-func (e *engine) compile(src string) (*nir.Ruleset, error) {
+func (e *engine) compile(src string, schemas *schema.Set) (*nir.Ruleset, error) {
 	c := compiler.NewCompiler()
 	c.Registry = e.registry
+	c.Schemas = schemas
 	return c.Compile(src)
+}
+
+func schemaSet(v js.Value) (*schema.Set, error) {
+	if v.IsUndefined() || v.IsNull() {
+		return nil, nil
+	}
+	if v.Type() != js.TypeObject {
+		return nil, errors.New("schemas must be an object mapping names to schema sources")
+	}
+	keys := js.Global().Get("Object").Call("keys", v)
+	if keys.Length() == 0 {
+		return nil, nil
+	}
+	sources := make([]schema.Source, keys.Length())
+	for i := range sources {
+		name := keys.Index(i).String()
+		content := v.Get(name)
+		if content.Type() != js.TypeString {
+			return nil, fmt.Errorf("schema %q must be a string", name)
+		}
+		sources[i] = schema.Source{Name: name, Content: content.String()}
+	}
+	return schema.Compile(sources...)
 }
 
 func (e *engine) newEvaluator(rulesetJSON string) (*evaluator.Evaluator, error) {
@@ -101,7 +126,14 @@ func compile(this js.Value, args []js.Value) any {
 		return errorObject(err.Error())
 	}
 
-	ruleset, err := e.compile(args[1].String())
+	var schemas *schema.Set
+	if len(args) > 2 {
+		if schemas, err = schemaSet(args[2]); err != nil {
+			return compileErrorObject(err)
+		}
+	}
+
+	ruleset, err := e.compile(args[1].String(), schemas)
 	if err != nil {
 		return compileErrorObject(err)
 	}
@@ -253,13 +285,27 @@ func errorObject(message string) any {
 	return js.ValueOf(map[string]any{"error": message})
 }
 
-// Describes a compile error in the form of the CompileError class.
 func compileErrorObject(err error) any {
 	fields := map[string]any{"message": err.Error()}
 
 	var syntaxErr *parser.ParserError
 	var semanticErrs *semantics.SemanticErrors
+	schemaErrs := schema.Errors(err)
 	switch {
+	case len(schemaErrs) > 0:
+		messages := make([]string, len(schemaErrs))
+		list := make([]any, len(schemaErrs))
+		for i, e := range schemaErrs {
+			messages[i] = e.Error()
+			list[i] = map[string]any{
+				"message": e.Message,
+				"schema":  e.File,
+				"pos":     map[string]any{"line": e.Line, "col": e.Col},
+			}
+		}
+		fields["message"] = strings.Join(messages, "\n")
+		fields["errors"] = list
+
 	case errors.As(err, &syntaxErr):
 		pos := syntaxErr.Pos
 		fields["message"] = fmt.Sprintf("%d:%d: %s", pos.Line, pos.Col+1, syntaxErr.Message)

@@ -4,9 +4,20 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/urfave/cli/v3"
+	"nodora.org/nodora/pkg/schema"
+
 	"nodora.org/nodora/internal/parser"
 	"nodora.org/nodora/internal/semantics"
 )
+
+func loadSchemas(cmd *cli.Command) (*schema.Set, error) {
+	paths := cmd.StringSlice("schema")
+	if len(paths) == 0 {
+		return nil, nil
+	}
+	return schema.Load(paths...)
+}
 
 func formatCompileError(filePath string, err error) string {
 	switch ce := err.(type) {

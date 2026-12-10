@@ -1,0 +1,3 @@
+rule Typed for Applicant { // ERROR: rule 'Typed' uses schema 'Applicant', but no schema was provided
+    x = input.whatever
+}
