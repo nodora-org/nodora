@@ -153,5 +153,5 @@ test("destroyed engine", async () => {
 
 test("exports", () => {
   const exported = Object.keys(require("../lib/index.js")).sort();
-  expect(exported).toEqual(["CompileError", "Evaluator", "createEngine"]);
+  expect(exported).toEqual(["CompileError", "Evaluator", "ValidationError", "createEngine"]);
 });

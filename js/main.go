@@ -10,6 +10,7 @@ import (
 	"strings"
 	"syscall/js"
 
+	"nodora.org/nodora/internal/ast"
 	"nodora.org/nodora/internal/parser"
 	"nodora.org/nodora/internal/semantics"
 	"nodora.org/nodora/pkg/compiler"
@@ -185,6 +186,10 @@ func evaluateRule(this js.Value, args []js.Value) any {
 	input := jsToValueMap(inputJS)
 	result, err := ev.EvaluateRule(ruleName, input)
 	if err != nil {
+		var validationErr *schema.ValidationError
+		if errors.As(err, &validationErr) {
+			return validationErrorObject(ruleName, validationErr)
+		}
 		return errorObject(err.Error())
 	}
 
@@ -300,7 +305,7 @@ func compileErrorObject(err error) any {
 			list[i] = map[string]any{
 				"message": e.Message,
 				"schema":  e.File,
-				"pos":     map[string]any{"line": e.Line, "col": e.Col},
+				"span":    spanObject(e.Span),
 			}
 		}
 		fields["message"] = strings.Join(messages, "\n")
@@ -320,13 +325,10 @@ func compileErrorObject(err error) any {
 
 			var srcErr *semantics.SourceError
 			if errors.As(e, &srcErr) {
-				start, end := srcErr.Span.Start, srcErr.Span.End
+				start := srcErr.Span.Start
 				messages[i] = fmt.Sprintf("%d:%d: %s", start.Line, start.Col+1, srcErr.Message)
 				item["message"] = srcErr.Message
-				item["span"] = map[string]any{
-					"start": map[string]any{"line": start.Line, "col": start.Col},
-					"end":   map[string]any{"line": end.Line, "col": end.Col},
-				}
+				item["span"] = spanObject(srcErr.Span)
 			}
 			list[i] = item
 		}
@@ -335,6 +337,35 @@ func compileErrorObject(err error) any {
 	}
 
 	return js.ValueOf(map[string]any{"error": fields})
+}
+
+func spanObject(s ast.Span) map[string]any {
+	return map[string]any{
+		"start": map[string]any{"line": s.Start.Line, "col": s.Start.Col},
+		"end":   map[string]any{"line": s.End.Line, "col": s.End.Col},
+	}
+}
+
+func validationErrorObject(rule string, err *schema.ValidationError) any {
+	fields := make([]any, len(err.Errors))
+	for i, fe := range err.Errors {
+		item := map[string]any{
+			"path":     fe.Path.String(),
+			"segments": []any(fe.Path),
+			"missing":  fe.Missing(),
+		}
+		if !fe.Missing() {
+			item["expected"] = fe.Expected.String()
+			item["got"] = fe.Got
+		}
+		fields[i] = item
+	}
+	return js.ValueOf(map[string]any{"error": map[string]any{
+		"message": err.Error(),
+		"rule":    rule,
+		"schema":  err.Schema,
+		"fields":  fields,
+	}})
 }
 
 // converts a JS object to core.ValueMap

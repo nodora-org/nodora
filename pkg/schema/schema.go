@@ -105,10 +105,10 @@ func build(decls []*decl) (*Set, error) {
 	declared := map[string]*decl{}
 	for _, d := range decls {
 		if _, err := types.Parse(d.name); err == nil {
-			return nil, d.pos.errorf("%q is a builtin type and cannot be declared", d.name)
+			return nil, d.loc.errorf("%q is a builtin type and cannot be declared", d.name)
 		}
 		if prev, ok := declared[d.name]; ok {
-			return nil, d.pos.errorf("type %q is already declared at %s", d.name, prev.pos)
+			return nil, d.loc.errorf("type %q is already declared at %s", d.name, prev.loc)
 		}
 		declared[d.name] = d
 	}
@@ -148,7 +148,7 @@ func (r *resolver) fields(obj *objectNode) (map[string]types.Field, error) {
 	var errs []error
 	for _, f := range obj.fields {
 		if _, dup := fields[f.name]; dup {
-			errs = append(errs, f.pos.errorf("duplicate field %q", f.name))
+			errs = append(errs, f.loc.errorf("duplicate field %q", f.name))
 			continue
 		}
 		t, err := r.resolve(f.typ)
@@ -170,7 +170,7 @@ func (r *resolver) resolve(n typeNode) (types.Type, error) {
 		if t, err := types.Parse(n.name); err == nil {
 			return t, nil
 		}
-		return nil, n.pos.errorf("unknown type %q", n.name)
+		return nil, n.loc.errorf("unknown type %q", n.name)
 	case *arrayNode:
 		elem, err := r.resolve(n.elem)
 		if err != nil {
@@ -218,7 +218,7 @@ func (r *resolver) checkCycles(decls []*decl) error {
 				return nil // builtin or unknown, reported when resolving
 			}
 			if state[target.name] == visiting {
-				return n.pos.errorf("recursive type %q is not supported", target.name)
+				return n.loc.errorf("recursive type %q is not supported", target.name)
 			}
 			return visit(target)
 		case *arrayNode:

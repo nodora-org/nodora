@@ -28,7 +28,8 @@ export interface Evaluator {
   on(signalName: string, callback: (...args: any[]) => void): Evaluator;
 
   /**
-   * Evaluates a rule with the given input.
+   * Evaluates a rule with the given input. Throws a ValidationError if the
+   * rule names a schema and the input does not match it.
    * @param ruleName - Name of the rule to evaluate
    * @param input - Input values for the rule
    * @returns Evaluation result
@@ -36,7 +37,10 @@ export interface Evaluator {
   evaluate(ruleName: string, input?: Record<string, any>): EvaluationResult;
 
   /**
-   * Asynchronously evaluates a rule with the given input.
+   * Evaluates a rule with the given input, returning a promise. Evaluation
+   * still runs synchronously on the calling thread, like evaluate(); errors,
+   * including a ValidationError when the input does not match the rule's
+   * schema, become rejections instead of being thrown.
    * @param ruleName - Name of the rule to evaluate
    * @param input - Input values for the rule
    * @returns Promise resolving to the evaluation result
@@ -103,7 +107,37 @@ export interface SchemaError {
   message: string;
   /** The schema the error is in, as named in CompileOptions.schemas */
   schema: string;
-  pos: Position;
+  /** The token the error is at. Empty (start equal to end) at the end of the schema. */
+  span: Span;
+}
+
+/**
+ * A field of the input that does not match the rule's schema.
+ */
+export interface FieldMismatch {
+  /** The field as written in a rule, e.g. input.orders[0].total or input["legacy-id"] */
+  path: string;
+  /** The path below input: field names and array indexes */
+  segments: (string | number)[];
+  /** True if a required field is missing; expected and got are then absent */
+  missing: boolean;
+  /** The type the schema expects, e.g. number or array<Order> */
+  expected?: string;
+  /** The kind of value given, e.g. string */
+  got?: string;
+}
+
+/**
+ * Thrown by Evaluator.evaluate() when the input does not match the schema the
+ * rule names. The rule does not run. The message lists every mismatch.
+ */
+export class ValidationError extends Error {
+  /** The rule that was evaluated */
+  rule: string;
+  /** The schema type the input was checked against */
+  schema: string;
+  /** Every mismatch, in the order of the message */
+  fields: FieldMismatch[];
 }
 
 /**

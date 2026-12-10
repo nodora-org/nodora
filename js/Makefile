@@ -11,7 +11,7 @@ build: lib/nodora.wasm.gz
 	@echo "Build complete"
 
 lib/nodora.wasm.gz: lib/nodora.wasm
-	gzip -9 -k lib/nodora.wasm
+	gzip -9 -kf lib/nodora.wasm
 
 lib/nodora.wasm: export GOOS := js
 lib/nodora.wasm: export GOARCH := wasm

@@ -5,36 +5,41 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"nodora.org/nodora/internal/ast"
 )
 
-type pos struct {
-	file      string
-	line, col int
+// Where something is in a schema: the file and the span of its token. For
+// schemas decoded from JSON, file is the location in the JSON and the span is
+// zero.
+type loc struct {
+	file string
+	span ast.Span
 }
 
-func (p pos) String() string {
-	if p.line == 0 {
-		return p.file
+func (l loc) String() string {
+	if l.span.Start.Line == 0 {
+		return l.file
 	}
-	return fmt.Sprintf("%s:%d:%d", p.file, p.line, p.col+1)
+	return fmt.Sprintf("%s:%d:%d", l.file, l.span.Start.Line, l.span.Start.Col+1)
 }
 
-func (p pos) errorf(format string, args ...any) error {
-	return &Error{File: p.file, Line: p.line, Col: p.col, Message: fmt.Sprintf(format, args...)}
+func (l loc) errorf(format string, args ...any) error {
+	return &Error{File: l.file, Span: l.span, Message: fmt.Sprintf(format, args...)}
 }
 
-// Error is a problem in a schema file. Line starts at 1 and Col at 0, like
-// positions in rulesets; Error() prints the column starting at 1. For schemas
-// decoded from JSON, File is the location in the JSON and Line is 0.
+// Error is a problem in a schema file. Its span covers the offending token,
+// with lines starting at 1 and columns at 0 like spans in rulesets; it is
+// empty at the end of the file and zero for schemas decoded from JSON, where
+// File is the location in the JSON. Error() prints the column starting at 1.
 type Error struct {
 	File    string
-	Line    int
-	Col     int
+	Span    ast.Span
 	Message string
 }
 
 func (e *Error) Error() string {
-	return pos{file: e.File, line: e.Line, col: e.Col}.String() + ": " + e.Message
+	return loc{file: e.File, span: e.Span}.String() + ": " + e.Message
 }
 
 func Errors(err error) []*Error {
@@ -59,7 +64,7 @@ func Errors(err error) []*Error {
 }
 
 type decl struct {
-	pos  pos
+	loc  loc
 	name string
 	body *objectNode
 }
@@ -67,7 +72,7 @@ type decl struct {
 type typeNode interface{ node() }
 
 type nameNode struct {
-	pos  pos
+	loc  loc
 	name string
 }
 
@@ -78,7 +83,7 @@ type unionNode struct{ members []typeNode }
 type objectNode struct{ fields []fieldNode }
 
 type fieldNode struct {
-	pos      pos
+	loc      loc
 	name     string
 	optional bool
 	typ      typeNode
@@ -101,7 +106,7 @@ const (
 type token struct {
 	kind tokenKind
 	text string
-	pos  pos
+	loc  loc
 }
 
 func (t token) describe() string {
@@ -119,10 +124,15 @@ func tokenize(src Source) ([]token, error) {
 	var toks []token
 	s := src.Content
 	line, col := 1, 0
-	at := func() pos { return pos{file: src.Name, line: line, col: col} }
+	at := func() ast.Position { return ast.Position{Line: line, Col: col} }
+	// the location from start up to the current position
+	from := func(start ast.Position) loc {
+		return loc{file: src.Name, span: ast.Span{Start: start, End: at()}}
+	}
 
 	for i := 0; i < len(s); {
 		c := s[i]
+		start := at()
 		switch {
 		case c == '\n':
 			i++
@@ -136,14 +146,14 @@ func tokenize(src Source) ([]token, error) {
 				i++
 			}
 		case isIdentStart(c):
-			start, p := i, at()
+			first := i
 			for i < len(s) && isIdentPart(s[i]) {
 				i++
 			}
-			col += i - start
-			toks = append(toks, token{kind: tokIdent, text: s[start:i], pos: p})
+			col += i - first
+			toks = append(toks, token{kind: tokIdent, text: s[first:i], loc: from(start)})
 		case c == '"':
-			start, p := i, at()
+			first := i
 			i++
 			for i < len(s) && s[i] != '"' && s[i] != '\n' {
 				if s[i] == '\\' {
@@ -152,24 +162,26 @@ func tokenize(src Source) ([]token, error) {
 				i++
 			}
 			if i >= len(s) || s[i] != '"' {
-				return nil, p.errorf("unterminated string")
+				col += min(i, len(s)) - first
+				return nil, from(start).errorf("unterminated string")
 			}
 			i++
-			text, err := strconv.Unquote(s[start:i])
+			col += i - first
+			text, err := strconv.Unquote(s[first:i])
 			if err != nil {
-				return nil, p.errorf("invalid string: %v", err)
+				return nil, from(start).errorf("invalid string: %v", err)
 			}
-			col += i - start
-			toks = append(toks, token{kind: tokString, text: text, pos: p})
+			toks = append(toks, token{kind: tokString, text: text, loc: from(start)})
 		case strings.ContainsRune("{}<>|:?,", rune(c)):
-			toks = append(toks, token{kind: tokPunct, text: string(c), pos: at()})
 			i++
 			col++
+			toks = append(toks, token{kind: tokPunct, text: string(c), loc: from(start)})
 		default:
-			return nil, at().errorf("unexpected character %q", c)
+			col++
+			return nil, from(start).errorf("unexpected character %q", c)
 		}
 	}
-	return append(toks, token{kind: tokEOF, pos: at()}), nil
+	return append(toks, token{kind: tokEOF, loc: from(at())}), nil
 }
 
 func isIdentStart(c byte) bool {
@@ -202,7 +214,7 @@ func parse(src Source) ([]*decl, error) {
 		if err != nil {
 			return nil, err
 		}
-		decls = append(decls, &decl{pos: name.pos, name: name.text, body: body})
+		decls = append(decls, &decl{loc: name.loc, name: name.text, body: body})
 	}
 	return decls, nil
 }
@@ -224,7 +236,7 @@ func (p *parser) isPunct(text string) bool {
 
 func (p *parser) expectPunct(text string) error {
 	if t := p.next(); t.kind != tokPunct || t.text != text {
-		return t.pos.errorf("expected %q, got %s", text, t.describe())
+		return t.loc.errorf("expected %q, got %s", text, t.describe())
 	}
 	return nil
 }
@@ -232,7 +244,7 @@ func (p *parser) expectPunct(text string) error {
 func (p *parser) expectIdent(what string) (token, error) {
 	t := p.next()
 	if t.kind != tokIdent {
-		return t, t.pos.errorf("expected %s, got %s", what, t.describe())
+		return t, t.loc.errorf("expected %s, got %s", what, t.describe())
 	}
 	return t, nil
 }
@@ -261,9 +273,9 @@ func (p *parser) object() (*objectNode, error) {
 func (p *parser) field() (fieldNode, error) {
 	t := p.next()
 	if t.kind != tokIdent && t.kind != tokString {
-		return fieldNode{}, t.pos.errorf("expected field name, got %s", t.describe())
+		return fieldNode{}, t.loc.errorf("expected field name, got %s", t.describe())
 	}
-	f := fieldNode{pos: t.pos, name: t.text}
+	f := fieldNode{loc: t.loc, name: t.text}
 	if p.isPunct("?") {
 		p.next()
 		f.optional = true
@@ -311,7 +323,7 @@ func (p *parser) term() (typeNode, error) {
 	}
 	if name.text == "array" {
 		if !p.isPunct("<") {
-			return &arrayNode{elem: &nameNode{pos: name.pos, name: "any"}}, nil
+			return &arrayNode{elem: &nameNode{loc: name.loc, name: "any"}}, nil
 		}
 		p.next()
 		elem, err := p.typ()
@@ -323,5 +335,5 @@ func (p *parser) term() (typeNode, error) {
 		}
 		return &arrayNode{elem: elem}, nil
 	}
-	return &nameNode{pos: name.pos, name: name.text}, nil
+	return &nameNode{loc: name.loc, name: name.text}, nil
 }

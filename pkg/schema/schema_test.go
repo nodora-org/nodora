@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"nodora.org/nodora/internal/ast"
 	"nodora.org/nodora/pkg/types"
 )
 
@@ -104,6 +105,36 @@ func TestCompileErrors(t *testing.T) {
 	}
 }
 
+func TestErrorSpan(t *testing.T) {
+	span := func(line, col, endCol int) ast.Span {
+		return ast.Span{Start: ast.Position{Line: line, Col: col}, End: ast.Position{Line: line, Col: endCol}}
+	}
+	cases := []struct {
+		src  string
+		want ast.Span
+	}{
+		{"A {\n  x: Foo\n}", span(2, 5, 8)},                 // identifier
+		{"A {\n  x string\n}", span(2, 4, 10)},              // identifier where ":" was expected
+		{"A {\n  \"a-b\" string\n}", span(2, 8, 14)},        // after a quoted field name
+		{"A {\n  x: string\n  x: number\n}", span(3, 2, 3)}, // duplicate field
+		{"A {\n  x; string\n}", span(2, 3, 4)},              // unexpected character
+		{"A {\n  x?\n}", span(3, 0, 1)},                     // "}" where ":" was expected
+		{"A {\n  \"x: string\n}", span(2, 2, 12)},           // unterminated string runs to the end of the line
+		{"A {", span(1, 3, 3)},                              // end of file
+	}
+	for _, tc := range cases {
+		_, err := Compile(Source{Name: "s", Content: tc.src})
+		errs := Errors(err)
+		if len(errs) == 0 {
+			t.Errorf("%q: want an error, got %v", tc.src, err)
+			continue
+		}
+		if got := errs[0].Span; got != tc.want {
+			t.Errorf("%q: %s at %+v, want %+v", tc.src, errs[0].Message, got, tc.want)
+		}
+	}
+}
+
 func TestErrors(t *testing.T) {
 	// two unknown types are reported together
 	_, err := Compile(Source{Name: "app.schema", Content: "A {\n  x: Foo\n  y: Bar\n}"})
@@ -111,14 +142,18 @@ func TestErrors(t *testing.T) {
 	if len(errs) != 2 {
 		t.Fatalf("want 2 errors, got %v", err)
 	}
-	want := Error{File: "app.schema", Line: 2, Col: 5, Message: `unknown type "Foo"`}
+	want := Error{
+		File:    "app.schema",
+		Span:    ast.Span{Start: ast.Position{Line: 2, Col: 5}, End: ast.Position{Line: 2, Col: 8}},
+		Message: `unknown type "Foo"`,
+	}
 	if *errs[0] != want {
 		t.Errorf("got %+v, want %+v", *errs[0], want)
 	}
 	if errs[0].Error() != `app.schema:2:6: unknown type "Foo"` {
 		t.Errorf("printed: %s", errs[0])
 	}
-	if errs[1].Line != 3 {
+	if errs[1].Span.Start.Line != 3 {
 		t.Errorf("second error: %+v", *errs[1])
 	}
 

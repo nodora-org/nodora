@@ -45,7 +45,11 @@ class Evaluator {
       ruleName,
       input,
     );
-    if (result.error) throw new Error(result.error);
+    if (result.error) {
+      throw typeof result.error === "string"
+        ? new Error(result.error)
+        : new ValidationError(result.error);
+    }
     return result;
   }
 
@@ -79,6 +83,16 @@ class CompileError extends Error {
     this.name = "CompileError";
     if (pos) this.pos = pos;
     if (errors) this.errors = errors;
+  }
+}
+
+class ValidationError extends Error {
+  constructor({ message, rule, schema, fields }) {
+    super(message);
+    this.name = "ValidationError";
+    this.rule = rule;
+    this.schema = schema;
+    this.fields = fields;
   }
 }
 
@@ -160,4 +174,4 @@ async function createEngine() {
   return new Engine(globalThis.__nodoraCreateEngine());
 }
 
-export { CompileError, createEngine, Evaluator };
+export { CompileError, ValidationError, createEngine, Evaluator };

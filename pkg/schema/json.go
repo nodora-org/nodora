@@ -73,12 +73,12 @@ func (s *Set) UnmarshalJSON(data []byte) error {
 	}
 	decls := make([]*decl, 0, len(raw))
 	for _, name := range slices.Sorted(maps.Keys(raw)) {
-		at := pos{file: "schemas" + selector(name)}
+		at := loc{file: "schemas" + selector(name)}
 		body, err := decodeObject(raw[name], at)
 		if err != nil {
 			return err
 		}
-		decls = append(decls, &decl{pos: at, name: name, body: body})
+		decls = append(decls, &decl{loc: at, name: name, body: body})
 	}
 	set, err := build(decls)
 	if err != nil {
@@ -88,7 +88,7 @@ func (s *Set) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-func decodeObject(data json.RawMessage, at pos) (*objectNode, error) {
+func decodeObject(data json.RawMessage, at loc) (*objectNode, error) {
 	var obj struct {
 		Fields map[string]struct {
 			Type     json.RawMessage `json:"type"`
@@ -104,7 +104,7 @@ func decodeObject(data json.RawMessage, at pos) (*objectNode, error) {
 	node := &objectNode{}
 	for _, name := range slices.Sorted(maps.Keys(obj.Fields)) {
 		f := obj.Fields[name]
-		fieldAt := pos{file: at.file + selector(name)}
+		fieldAt := loc{file: at.file + selector(name)}
 		if f.Type == nil {
 			return nil, fieldAt.errorf(`field must have a "type"`)
 		}
@@ -112,18 +112,18 @@ func decodeObject(data json.RawMessage, at pos) (*objectNode, error) {
 		if err != nil {
 			return nil, err
 		}
-		node.fields = append(node.fields, fieldNode{pos: fieldAt, name: name, optional: f.Optional, typ: t})
+		node.fields = append(node.fields, fieldNode{loc: fieldAt, name: name, optional: f.Optional, typ: t})
 	}
 	return node, nil
 }
 
-func decodeType(data json.RawMessage, at pos) (typeNode, error) {
+func decodeType(data json.RawMessage, at loc) (typeNode, error) {
 	var name string
 	if err := json.Unmarshal(data, &name); err == nil {
 		if name == "" {
 			return nil, at.errorf("missing type name")
 		}
-		return &nameNode{pos: at, name: name}, nil
+		return &nameNode{loc: at, name: name}, nil
 	}
 
 	var obj map[string]json.RawMessage

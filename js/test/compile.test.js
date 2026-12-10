@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-const { CompileError, createEngine } = require("../lib/index.js");
+const { CompileError, ValidationError, createEngine } = require("../lib/index.js");
 
 test("compile", async () => {
   const src = "rule Test{ out x = 1 }";
@@ -88,6 +88,53 @@ test("input is checked against the schema", async () => {
   evaluator.destroy();
 });
 
+test("validation errors describe each field", async () => {
+  const engine = await createEngine();
+  const ruleset = engine.compile("rule R for Order { out x = 1 }", {
+    schemas: {
+      "order.schema": 'Order { items: array<{ total: number }>, "ref-id": string | number }',
+    },
+  });
+  const evaluator = engine.createEvaluator(ruleset);
+
+  let error;
+  try {
+    evaluator.evaluate("R", { items: [{ total: 1 }, { total: "2" }] });
+  } catch (e) {
+    error = e;
+  }
+  expect(error).toBeInstanceOf(ValidationError);
+  expect(error).toBeInstanceOf(Error);
+  expect(error.name).toBe("ValidationError");
+  expect(error.message).toStartWith("input does not match schema Order:");
+  expect(error.rule).toBe("R");
+  expect(error.schema).toBe("Order");
+  // in the order the schema declares the fields
+  expect(error.fields).toEqual([
+    {
+      path: "input.items[1].total",
+      segments: ["items", 1, "total"],
+      missing: false,
+      expected: "number",
+      got: "string",
+    },
+    {
+      path: 'input["ref-id"]',
+      segments: ["ref-id"],
+      missing: true,
+    },
+  ]);
+
+  // other evaluation errors stay plain errors
+  expect(() => evaluator.evaluate("Nope", {})).toThrow("rule not found: Nope");
+  try {
+    evaluator.evaluate("Nope", {});
+  } catch (e) {
+    expect(e).not.toBeInstanceOf(ValidationError);
+  }
+  evaluator.destroy();
+});
+
 test("schema types are checked", async () => {
   const error = await compileError("rule R for Applicant { out x = input.home.cty }", { schemas });
   expect(error.errors).toEqual([
@@ -109,7 +156,11 @@ test("invalid schema", async () => {
   });
   expect(error.message).toBe('bad.schema:2:5: expected ":", got "string"');
   expect(error.errors).toEqual([
-    { message: 'expected ":", got "string"', schema: "bad.schema", pos: { line: 2, col: 4 } },
+    {
+      message: 'expected ":", got "string"',
+      schema: "bad.schema",
+      span: { start: { line: 2, col: 4 }, end: { line: 2, col: 10 } },
+    },
   ]);
 });
 
@@ -119,8 +170,16 @@ test("multiple schema errors", async () => {
   });
   expect(error.message).toBe('a.schema:2:6: unknown type "Foo"\nb.schema:1:8: unknown type "Bar"');
   expect(error.errors).toEqual([
-    { message: 'unknown type "Foo"', schema: "a.schema", pos: { line: 2, col: 5 } },
-    { message: 'unknown type "Bar"', schema: "b.schema", pos: { line: 1, col: 7 } },
+    {
+      message: 'unknown type "Foo"',
+      schema: "a.schema",
+      span: { start: { line: 2, col: 5 }, end: { line: 2, col: 8 } },
+    },
+    {
+      message: 'unknown type "Bar"',
+      schema: "b.schema",
+      span: { start: { line: 1, col: 7 }, end: { line: 1, col: 10 } },
+    },
   ]);
 });
 
