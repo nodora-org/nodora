@@ -6,7 +6,9 @@ package main
 import "C"
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sync"
 	"unsafe"
@@ -17,6 +19,7 @@ import (
 	"nodora.org/nodora/pkg/nir"
 	"nodora.org/nodora/pkg/registry"
 	_ "nodora.org/nodora/pkg/registry/all"
+	"nodora.org/nodora/pkg/schema"
 )
 
 var (
@@ -46,8 +49,6 @@ func envelope(m map[string]any) *C.char {
 	return C.CString(string(b))
 }
 
-// An engine compiles and evaluates rulesets, with the built-in functions and the
-// host functions registered in it.
 type engine struct {
 	registry *registry.Registry
 }
@@ -56,10 +57,55 @@ func newEngine() *engine {
 	return &engine{registry: registry.New()}
 }
 
-func (e *engine) compile(src string) (*nir.Ruleset, error) {
+func (e *engine) compile(src string, schemas *schema.Set) (*nir.Ruleset, error) {
 	c := compiler.NewCompiler()
 	c.Registry = e.registry
+	c.Schemas = schemas
 	return c.Compile(src)
+}
+
+func schemaSet(schemasJSON string) (*schema.Set, error) {
+	if schemasJSON == "" {
+		return nil, nil
+	}
+
+	errShape := errors.New(`schemas must be a JSON object of the form {"app.schema": "<source>"}`)
+	dec := json.NewDecoder(bytes.NewReader([]byte(schemasJSON)))
+	tok, err := dec.Token()
+	if err != nil {
+		return nil, errShape
+	}
+	if tok == nil {
+		return nil, nil
+	}
+	if d, isDelim := tok.(json.Delim); !isDelim || d != '{' {
+		return nil, errShape
+	}
+
+	var sources []schema.Source
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			return nil, errShape
+		}
+		name := tok.(string)
+		var content string
+		if err := dec.Decode(&content); err != nil {
+			return nil, fmt.Errorf("schema %q must be a string", name)
+		}
+		sources = append(sources, schema.Source{Name: name, Content: content})
+	}
+	if _, err := dec.Token(); err != nil {
+		return nil, errShape
+	}
+	if _, err := dec.Token(); err == nil {
+		return nil, errShape
+	}
+
+	if len(sources) == 0 {
+		return nil, nil
+	}
+	return schema.Compile(sources...)
 }
 
 func (e *engine) newEvaluator(rulesetJSON string) (*evaluator.Evaluator, error) {
@@ -81,9 +127,6 @@ func getEngine(id C.longlong) (*engine, bool) {
 	return e, found
 }
 
-// NodoraNewEngine creates an engine, which has the built-in functions and the host
-// functions registered in it. Rulesets are compiled and evaluated by an engine.
-//
 //export NodoraNewEngine
 func NodoraNewEngine() C.longlong {
 	mu.Lock()
@@ -93,9 +136,6 @@ func NodoraNewEngine() C.longlong {
 	return C.longlong(nextID)
 }
 
-// NodoraDestroyEngine releases an engine. Its evaluators keep working, and calling
-// its functions, until they are destroyed themselves.
-//
 //export NodoraDestroyEngine
 func NodoraDestroyEngine(engineID C.longlong) {
 	mu.Lock()
@@ -105,12 +145,25 @@ func NodoraDestroyEngine(engineID C.longlong) {
 
 //export NodoraEngineCompile
 func NodoraEngineCompile(engineID C.longlong, src *C.char) *C.char {
+	return NodoraEngineCompileWithSchemas(engineID, src, nil)
+}
+
+//export NodoraEngineCompileWithSchemas
+func NodoraEngineCompileWithSchemas(engineID C.longlong, src *C.char, schemasJSON *C.char) *C.char {
 	e, found := getEngine(engineID)
 	if !found {
 		return failMsg(engineNotFound)
 	}
 
-	ruleset, err := e.compile(C.GoString(src))
+	var schemas *schema.Set
+	if schemasJSON != nil {
+		var err error
+		if schemas, err = schemaSet(C.GoString(schemasJSON)); err != nil {
+			return fail(err)
+		}
+	}
+
+	ruleset, err := e.compile(C.GoString(src), schemas)
 	if err != nil {
 		return fail(err)
 	}

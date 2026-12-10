@@ -130,6 +130,40 @@ int main(int argc, char** argv) {
 	eval("Malformed", "{}", "malformed host function response");
 	eval("Reenter", "{}", "\"r\":\"reentered\"");
 
+	// input schemas
+	const char* schemas = "{\"app.schema\":\"Address { city: string }\\nApplicant { age: number, home: Address }\"}";
+	const char* typed = "rule R for Applicant { out x = input.age }";
+	expect("no schemas", NodoraEngineCompile(engine, typed), "no schema was provided");
+	expect("null schemas", NodoraEngineCompileWithSchemas(engine, typed, NULL), "no schema was provided");
+	expect("schema field", NodoraEngineCompileWithSchemas(engine, "rule R for Applicant { out x = input.home.cty }", schemas), "\"error\"");
+	expect("bad schema", NodoraEngineCompileWithSchemas(engine, typed, "{\"bad.schema\":\"A {\\n  x string\\n}\"}"), "bad.schema:2:5: expected \\\":\\\"");
+	expect("schema order", NodoraEngineCompileWithSchemas(engine, typed, "{\"b.schema\":\"B { y: Bar }\",\"a.schema\":\"A { x: Foo }\"}"),
+		"b.schema:1:8: unknown type \\\"Bar\\\"\\na.schema");
+	expect("schemas not an object", NodoraEngineCompileWithSchemas(engine, typed, "[]"), "schemas must be a JSON object");
+	expect("schemas malformed", NodoraEngineCompileWithSchemas(engine, typed, "{\"a\":"), "schema \\\"a\\\" must be a string");
+	expect("schema not a string", NodoraEngineCompileWithSchemas(engine, typed, "{\"a\":1}"), "schema \\\"a\\\" must be a string");
+	expect("trailing data", NodoraEngineCompileWithSchemas(engine, typed, "{} {}"), "schemas must be a JSON object");
+	expect("empty schemas", NodoraEngineCompileWithSchemas(engine, "rule R { out x = 1 }", "{}"), "{\"data\":");
+
+	char* typedRuleset = NodoraEngineCompileWithSchemas(engine, typed, schemas);
+	if (strncmp(typedRuleset, prefix, strlen(prefix)) != 0) {
+		fprintf(stderr, "compile with schemas: %s\n", typedRuleset);
+		return 1;
+	}
+	typedRuleset[strlen(typedRuleset) - 1] = '\0';
+	created = NodoraEngineNewEvaluator(engine, typedRuleset + strlen(prefix));
+	NodoraFree(typedRuleset);
+	long long typedEvaluator;
+	if (sscanf(created, "{\"data\":%lld}", &typedEvaluator) != 1) {
+		fprintf(stderr, "new evaluator with schemas: %s\n", created);
+		return 1;
+	}
+	NodoraFree(created);
+	expect("valid input", NodoraEvaluate(typedEvaluator, "R", "{\"age\":30,\"home\":{\"city\":\"Paris\"}}"), "\"x\":30");
+	expect("invalid input", NodoraEvaluate(typedEvaluator, "R", "{\"age\":\"30\"}"),
+		"input does not match schema Applicant:\\n  input.age: expected number, got string\\n  input.home: missing required field");
+	NodoraDestroyEvaluator(typedEvaluator);
+
 	pthread_t threads[8];
 	for (long i = 0; i < 8; i++) pthread_create(&threads[i], NULL, worker, (void*)i);
 	for (int i = 0; i < 8; i++) pthread_join(threads[i], NULL);
