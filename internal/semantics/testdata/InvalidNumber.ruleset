@@ -1,5 +1,11 @@
 rule InvalidNumber {
     b = 99999999999999999999 // ERROR: invalid number '99999999999999999999'
+    c = 99_999_999_999_999_999_999 // ERROR: invalid number '99_999_999_999_999_999_999'
+    d = 1e999 // ERROR: invalid number '1e999'
+
+    // an exponent makes a float literal, even when its value is whole
+    e = [1, 2][1e0] // ERROR: array index must be an integer
+    f = [1, 2][1_0 - 9]
 
     out x = 1
 }

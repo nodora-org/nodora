@@ -1,0 +1,14 @@
+rule NumberLiteralsRule {
+    out million = 1_000_000
+    out frac = 1_000.000_5
+    out exp = 1e6
+    out exp_upper = 2.5E3
+    out exp_neg = 25e-1
+    out exp_plus = 1e+2
+    out tiny = 1e-3
+    out compare = input.amount > 10_000
+    out matched = match input.amount {
+        1_000_000 => "million",
+        _ => "other",
+    }
+}

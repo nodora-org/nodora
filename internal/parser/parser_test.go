@@ -50,6 +50,49 @@ func TestParseErrors(t *testing.T) {
 	}
 }
 
+func TestNumberLiterals(t *testing.T) {
+	for _, lit := range []string{
+		"0", "42", "1.25", "1_000_000", "1_000.000_1",
+		"1e6", "1E6", "2.5e-3", "1e+10", "1_0e1_0",
+	} {
+		prog, err := Parse("const A = " + lit)
+		if err != nil {
+			t.Errorf("%s: %v", lit, err)
+			continue
+		}
+		if got := prog.Decls[0].(*ast.Const).Value.(*ast.NumberLiteral).Raw; got != lit {
+			t.Errorf("%s: lexed as %q", lit, got)
+		}
+	}
+}
+
+func TestNumberLiteralErrors(t *testing.T) {
+	const prefix = "const A = "
+	tests := []struct {
+		lit  string
+		want string
+	}{
+		{"1_", "1:12: invalid number: '_' must be between digits"},
+		{"1__0", "1:12: invalid number: '_' must be between digits"},
+		{"1_.5", "1:12: invalid number: '_' must be between digits"},
+		{"1.5_", "1:14: invalid number: '_' must be between digits"},
+		{"1e", "1:12: invalid number: exponent has no digits"},
+		{"1e+", "1:12: invalid number: exponent has no digits"},
+		{"1e_5", "1:12: invalid number: exponent has no digits"},
+		{"1e5_", "1:14: invalid number: '_' must be between digits"},
+	}
+	for _, tt := range tests {
+		_, err := Parse(prefix + tt.lit)
+		if err == nil {
+			t.Errorf("%s: expected an error", tt.lit)
+			continue
+		}
+		if err.Error() != tt.want {
+			t.Errorf("%s:\n got: %s\nwant: %s", tt.lit, err.Error(), tt.want)
+		}
+	}
+}
+
 func TestStringEscapes(t *testing.T) {
 	tests := []struct {
 		lit  string
@@ -81,7 +124,7 @@ line`, "multi\nline"},
 }
 
 func TestStringEscapeErrors(t *testing.T) {
-	const prefix = `const A = "` // the backslash is at column 12
+	const prefix = `const A = "`
 	tests := []struct {
 		lit  string
 		want string

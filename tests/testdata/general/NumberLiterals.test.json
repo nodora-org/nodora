@@ -1,0 +1,19 @@
+[
+  {
+    "strict": true,
+    "input": { "amount": 1000000 },
+    "expected": {
+      "outputs": {
+        "million": 1000000,
+        "frac": 1000.0005,
+        "exp": 1000000,
+        "exp_upper": 2500,
+        "exp_neg": 2.5,
+        "exp_plus": 100,
+        "tiny": 0.001,
+        "compare": true,
+        "matched": "million"
+      }
+    }
+  }
+]

@@ -243,7 +243,7 @@ func (nl *NumberLiteral) String() string {
 }
 
 func (nl *NumberLiteral) IsInt() bool {
-	return !strings.Contains(nl.Raw, ".")
+	return !strings.ContainsAny(nl.Raw, ".eE")
 }
 
 type StringLiteral struct {

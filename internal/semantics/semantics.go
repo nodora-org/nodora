@@ -634,8 +634,10 @@ func (sc *SemanticAnalyzer) VisitIdentifier(id *ast.Identifier) error {
 }
 
 func (sc *SemanticAnalyzer) VisitNumberLiteral(nl *ast.NumberLiteral) error {
-	if strings.Contains(nl.Raw, ".") {
-		val, err := strconv.ParseFloat(nl.Raw, 64)
+	// the lexer has checked the syntax; drop the digit separators
+	raw := strings.ReplaceAll(nl.Raw, "_", "")
+	if !nl.IsInt() {
+		val, err := strconv.ParseFloat(raw, 64)
 		if err != nil {
 			return sc.errorAt(nl, "invalid number '%s'", nl.Raw)
 		}
@@ -643,7 +645,7 @@ func (sc *SemanticAnalyzer) VisitNumberLiteral(nl *ast.NumberLiteral) error {
 		return nil
 	}
 
-	val, err := strconv.ParseInt(nl.Raw, 10, 64)
+	val, err := strconv.ParseInt(raw, 10, 64)
 	if err != nil {
 		return sc.errorAt(nl, "invalid number '%s'", nl.Raw)
 	}

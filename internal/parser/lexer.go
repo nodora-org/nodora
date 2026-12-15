@@ -332,13 +332,31 @@ func (l *lexer) Lex(lval *yySymType) int {
 		return IDENT
 	}
 
+	// numbers
 	if isDigit(ch) {
 		start := l.pos
-		l.skipDigits()
-		if l.pos+1 < len(l.input) && l.input[l.pos] == '.' && isDigit(l.input[l.pos+1]) {
-			l.pos++
-			l.col++
-			l.skipDigits()
+		if !l.scanDigits() {
+			return 0
+		}
+		if l.peek(0) == '.' && isDigit(l.peek(1)) {
+			l.advance(1)
+			if !l.scanDigits() {
+				return 0
+			}
+		}
+		if c := l.peek(0); c == 'e' || c == 'E' {
+			n := 1
+			if s := l.peek(1); s == '+' || s == '-' {
+				n = 2
+			}
+			if !isDigit(l.peek(n)) {
+				l.numberError("exponent has no digits")
+				return 0
+			}
+			l.advance(n)
+			if !l.scanDigits() {
+				return 0
+			}
 		}
 		lval.str = l.input[start:l.pos]
 		setSpan()
@@ -352,11 +370,37 @@ func (l *lexer) Lex(lval *yySymType) int {
 	return 0
 }
 
-func (l *lexer) skipDigits() {
-	for l.pos < len(l.input) && isDigit(l.input[l.pos]) {
-		l.pos++
-		l.col++
+func (l *lexer) peek(n int) byte {
+	if l.pos+n < len(l.input) {
+		return l.input[l.pos+n]
 	}
+	return 0
+}
+
+func (l *lexer) advance(n int) {
+	l.pos += n
+	l.col += n
+}
+
+func (l *lexer) scanDigits() bool {
+	for {
+		for isDigit(l.peek(0)) {
+			l.advance(1)
+		}
+		if l.peek(0) != '_' {
+			return true
+		}
+		if !isDigit(l.peek(1)) {
+			l.numberError("'_' must be between digits")
+			return false
+		}
+		l.advance(1)
+	}
+}
+
+func (l *lexer) numberError(msg string) {
+	l.tokLine, l.tokCol = l.line, l.col
+	l.lexError("invalid number: " + msg)
 }
 
 func (l *lexer) lexError(s string) {
