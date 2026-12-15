@@ -1,0 +1,13 @@
+rule MatchRangeSchemaRule for Profile {
+    out band = match input.age {
+        ..18   => "minor",
+        18..65 => "adult",
+        _      => "senior",
+    }
+    // an optional field that is absent leaves the match undefined
+    out grade = match input.score {
+        90..=100 => "A",
+        75..90   => "B",
+        _        => "C",
+    }
+}

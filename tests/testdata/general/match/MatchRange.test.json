@@ -1,0 +1,109 @@
+[
+  {
+    "name": "lower bounds are inclusive, upper bounds exclusive",
+    "strict": true,
+    "input": { "requests": 100, "score": 0 },
+    "expected": {
+      "outputs": {
+        "tier": "elevated",
+        "band": "zero",
+        "big": false,
+        "upto": "at most low",
+        "scale": "other"
+      }
+    }
+  },
+  {
+    "strict": true,
+    "input": { "requests": 99.5, "score": -10 },
+    "expected": {
+      "outputs": {
+        "tier": "normal",
+        "band": "negative",
+        "big": false,
+        "upto": "at most low",
+        "scale": "other"
+      }
+    }
+  },
+  {
+    "strict": true,
+    "input": { "requests": 999.99, "score": 10 },
+    "expected": {
+      "outputs": {
+        "tier": "warning",
+        "band": "edge",
+        "big": false,
+        "upto": "above low",
+        "scale": "other"
+      }
+    }
+  },
+  {
+    "strict": true,
+    "input": { "requests": 1000, "score": 100 },
+    "expected": {
+      "outputs": {
+        "tier": "critical",
+        "band": "edge",
+        "big": true,
+        "upto": "above low",
+        "scale": "thousands"
+      }
+    }
+  },
+  {
+    "strict": true,
+    "input": { "requests": 1, "score": 50.5 },
+    "expected": {
+      "outputs": {
+        "tier": "normal",
+        "band": "middle",
+        "big": false,
+        "upto": "at most low",
+        "scale": "about one"
+      }
+    }
+  },
+  {
+    "strict": true,
+    "input": { "requests": 5, "score": 101 },
+    "expected": {
+      "outputs": {
+        "tier": "normal",
+        "band": "over",
+        "big": false,
+        "upto": "at most low",
+        "scale": "other"
+      }
+    }
+  },
+  {
+    "name": "inclusive ranges leave a gap: 10.5 is in neither 1..=10 nor 11..90",
+    "strict": true,
+    "input": { "requests": 5, "score": 10.5 },
+    "expected": {
+      "outputs": {
+        "tier": "normal",
+        "band": "other",
+        "big": false,
+        "upto": "at most low",
+        "scale": "other"
+      }
+    }
+  },
+  {
+    "name": "a string scrutinee fails every range and reaches the catch-all",
+    "strict": true,
+    "input": { "requests": "lots", "score": "high" },
+    "expected": {
+      "outputs": {
+        "tier": "unknown",
+        "band": "other",
+        "big": false,
+        "upto": "above low",
+        "scale": "other"
+      }
+    }
+  }
+]

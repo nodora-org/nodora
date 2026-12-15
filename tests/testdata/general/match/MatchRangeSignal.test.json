@@ -1,0 +1,31 @@
+[
+  {
+    "name": "below the threshold emits nothing",
+    "strict": true,
+    "input": { "id": 1, "requests": 99.9 },
+    "expected": { "outputs": {}, "emitted_signals": [] }
+  },
+  {
+    "name": "threshold is inclusive",
+    "strict": true,
+    "input": { "id": 2, "requests": 100 },
+    "expected": { "outputs": {}, "emitted_signals": [{ "name": "Alert", "args": [2, "warning"] }] }
+  },
+  {
+    "strict": true,
+    "input": { "id": 3, "requests": 5000 },
+    "expected": { "outputs": {}, "emitted_signals": [{ "name": "Alert", "args": [3, "critical"] }] }
+  },
+  {
+    "name": "range match as an emit argument",
+    "strict": true,
+    "input": { "id": 4, "requests": 0 },
+    "expected": { "outputs": {}, "emitted_signals": [{ "name": "Alert", "args": [4, "idle"] }] }
+  },
+  {
+    "name": "non-number falls through to the catch-all and emits nothing",
+    "strict": true,
+    "input": { "id": 5, "requests": "many" },
+    "expected": { "outputs": {}, "emitted_signals": [] }
+  }
+]

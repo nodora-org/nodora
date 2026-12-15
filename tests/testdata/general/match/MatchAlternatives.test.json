@@ -1,0 +1,27 @@
+[
+  {
+    "strict": true,
+    "input": { "country": "ca", "plan": "enterprise", "seats": 50 },
+    "expected": {
+      "outputs": {
+        "region": "north_america",
+        "priority": "high",
+        "flag": "known"
+      }
+    }
+  },
+  {
+    "strict": true,
+    "input": { "country": "fr", "plan": "pro", "seats": 2 },
+    "expected": {
+      "outputs": { "region": "europe", "priority": "medium", "flag": "known" }
+    }
+  },
+  {
+    "strict": true,
+    "input": { "country": "jp", "plan": "free", "seats": 2 },
+    "expected": {
+      "outputs": { "region": "other", "priority": "low", "flag": "known" }
+    }
+  }
+]

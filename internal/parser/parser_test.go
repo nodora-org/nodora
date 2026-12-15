@@ -20,6 +20,8 @@ func TestParseValid(t *testing.T) {
 		"rule R {\n  out x = max(\n    1,\n    2,\n  )\n}",
 		`rule R { out x = arrays::map([1, 2,], |v| v,) }`,
 		`rule R { out x = [1,] }`,
+		// pattern alternatives next to lambdas, which also use '|'
+		`rule R { out x = arrays::map(input.xs, |v| match v { "a" | "b" => |w| w, in [1] | 2 => |w| w, _ => |w| w }) }`,
 	} {
 		if _, err := Parse(src); err != nil {
 			t.Errorf("Parse(%q): %v", src, err)
@@ -42,6 +44,9 @@ func TestParseErrors(t *testing.T) {
 		{`rule R {
  out x = "ok\n\t\"\\" + "\é" }`, `2:26: invalid escape sequence '\é' (use '\\' for a backslash)`},
 		{"rule match {}", "1:6: syntax error: unexpected 'match', expecting identifier"},
+		{"rule R {\n  out x = 1 +\n", "3:1: syntax error: unexpected end of input"},
+		{"rule R { out x =", "1:17: syntax error: unexpected end of input"},
+		{"rule R { out x = 1 // done", "1:27: syntax error: unexpected end of input, expecting identifier or 'emit' or 'out' or '}'"},
 	}
 	for _, tt := range tests {
 		_, err := Parse(tt.src)
@@ -80,6 +85,21 @@ func TestTrailingCommas(t *testing.T) {
 		"rule R { out x = [,] }",
 		"signal S(,)",
 		"rule R { out x = arrays::map([1], |v,| v) }",
+	} {
+		if _, err := Parse(src); err == nil {
+			t.Errorf("Parse(%q): expected an error", src)
+		}
+	}
+}
+
+func TestRangePatternErrors(t *testing.T) {
+	// these are the forms that must not parse
+	for _, src := range []string{
+		"rule R { out x = match input.x { .. => 1, _ => 2 } }",
+		"rule R { out x = match input.x { ..= => 1, _ => 2 } }",
+		"rule R { out x = match input.x { 1...2 => 1, _ => 2 } }",
+		"rule R { out x = match input.x { 1..2..3 => 1, _ => 2 } }",
+		"rule R { out x = 1..2 }",
 	} {
 		if _, err := Parse(src); err == nil {
 			t.Errorf("Parse(%q): expected an error", src)
@@ -176,6 +196,9 @@ func TestStringEscapeErrors(t *testing.T) {
 		{`\uD83D\uDE00`, `1:12: invalid unicode escape: U+D83D is a surrogate, use '\u{...}' with the full code point`},
 		{`\u{DFFF}`, `1:12: invalid unicode escape: U+DFFF is a surrogate, use '\u{...}' with the full code point`},
 		{`\`, `1:11: unterminated string`},
+		// a non-printable character after the backslash is named, not printed
+		{"\\\n", `1:12: invalid escape sequence: '\' followed by U+000A (use '\\' for a backslash)`},
+		{"\\\t", `1:12: invalid escape sequence: '\' followed by U+0009 (use '\\' for a backslash)`},
 	}
 	for _, tt := range tests {
 		_, err := Parse(prefix + tt.lit + `"`)

@@ -1,0 +1,30 @@
+[
+  {
+    "name": "lower bound is inclusive",
+    "strict": true,
+    "input": { "age": 18, "score": 90 },
+    "expected": { "outputs": { "band": "adult", "grade": "A" } }
+  },
+  {
+    "name": "upper bound is exclusive",
+    "strict": true,
+    "input": { "age": 65, "score": 89.9 },
+    "expected": { "outputs": { "band": "senior", "grade": "B" } }
+  },
+  {
+    "strict": true,
+    "input": { "age": 17.5, "score": 100 },
+    "expected": { "outputs": { "band": "minor", "grade": "A" } }
+  },
+  {
+    "name": "optional field absent",
+    "strict": true,
+    "input": { "age": 40 },
+    "expected": { "outputs": { "band": "adult" } }
+  },
+  {
+    "name": "input that does not match the schema is rejected",
+    "input": { "age": "40" },
+    "err": true
+  }
+]

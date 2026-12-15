@@ -1,0 +1,16 @@
+const EU = ["de", "fr", "it"]
+
+rule MatchInRule {
+    out region = match input.country {
+        in EU                  => "eu",
+        in input.blocked       => "blocked",
+        "us" | in ["ca", "mx"] => "north_america",
+        _                      => "other",
+    }
+    // substring and key tests, as with the 'in' operator
+    out kind = match input.code {
+        in "abc"         => "short",
+        in input.aliases => "alias",
+        _                => "unknown",
+    }
+}

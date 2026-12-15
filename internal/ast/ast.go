@@ -406,24 +406,91 @@ func (ro *ReservedObject) Accept(visitor Visitor) error {
 	return nil
 }
 
+type PatternKind int
+
+const (
+	PatternLiteral PatternKind = iota
+	PatternBinding
+	PatternIn
+	PatternRange
+)
+
+type MatchPattern struct {
+	Span
+	Kind      PatternKind
+	Name      string
+	Value     Expr
+	Lo, Hi    Expr
+	Inclusive bool
+}
+
+func (p *MatchPattern) Exprs() []Expr {
+	var exprs []Expr
+	for _, e := range []Expr{p.Value, p.Lo, p.Hi} {
+		if e != nil {
+			exprs = append(exprs, e)
+		}
+	}
+	return exprs
+}
+
+func (p *MatchPattern) String() string {
+	switch p.Kind {
+	case PatternBinding:
+		return p.Name
+	case PatternIn:
+		return fmt.Sprintf("in %v", p.Value)
+	case PatternRange:
+		var b strings.Builder
+		if p.Lo != nil {
+			fmt.Fprintf(&b, "%v", p.Lo)
+		}
+		if p.Inclusive {
+			b.WriteString("..=")
+		} else {
+			b.WriteString("..")
+		}
+		if p.Hi != nil {
+			fmt.Fprintf(&b, "%v", p.Hi)
+		}
+		return b.String()
+	default:
+		return fmt.Sprintf("%v", p.Value)
+	}
+}
+
 type MatchArm struct {
 	Span
-	Pattern Expr
-	Guard   Expr
-	Body    Expr
+	Patterns []*MatchPattern
+	Guard    Expr
+	Body     Expr
+}
+
+func (a *MatchArm) binding() *MatchPattern {
+	if len(a.Patterns) == 1 && a.Patterns[0].Kind == PatternBinding {
+		return a.Patterns[0]
+	}
+	return nil
 }
 
 func (a *MatchArm) IsCatchAll() bool {
-	_, isIdent := a.Pattern.(*Identifier)
-	return isIdent && a.Guard == nil
+	return a.binding() != nil && a.Guard == nil
 }
 
 func (a *MatchArm) BindingName() string {
-	id, ok := a.Pattern.(*Identifier)
-	if !ok || id.Name == "_" {
+	p := a.binding()
+	if p == nil || p.Name == "_" {
 		return ""
 	}
-	return id.Name
+	return p.Name
+}
+
+func (a *MatchArm) patternString() string {
+	parts := make([]string, len(a.Patterns))
+	for i, p := range a.Patterns {
+		parts[i] = p.String()
+	}
+	return strings.Join(parts, " | ")
 }
 
 type MatchExpr struct {
@@ -441,9 +508,9 @@ func (m *MatchExpr) String() string {
 	arms := make([]string, len(m.Arms))
 	for i, arm := range m.Arms {
 		if arm.Guard != nil {
-			arms[i] = fmt.Sprintf("%v when %v => %v", arm.Pattern, arm.Guard, arm.Body)
+			arms[i] = fmt.Sprintf("%s when %v => %v", arm.patternString(), arm.Guard, arm.Body)
 		} else {
-			arms[i] = fmt.Sprintf("%v => %v", arm.Pattern, arm.Body)
+			arms[i] = fmt.Sprintf("%s => %v", arm.patternString(), arm.Body)
 		}
 	}
 	return fmt.Sprintf("match %v { %s }", m.Value, strings.Join(arms, ", "))

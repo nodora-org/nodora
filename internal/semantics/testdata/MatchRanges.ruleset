@@ -1,0 +1,45 @@
+const LOW = 10
+const NAME = "x"
+
+rule MatchRanges {
+    a = match input.x {
+        ..0       => "neg",
+        0..LOW    => "low",
+        LOW..=100 => "mid",
+        100..     => "high",
+        _         => "other",
+    }
+
+    b = match "s" {
+        1..5 => "bad", // ERROR: range pattern cannot match scrutinee type 'string'
+        _    => "other",
+    }
+
+    c = match input.x {
+        NAME..5 => "bad", // ERROR: range bound must be a number, got 'string'
+        _       => "other",
+    }
+
+    d = match input.x {
+        5..5 => "bad", // ERROR: range pattern '5..5' is empty
+        _    => "other",
+    }
+
+    e = match input.x {
+        10..LOW => "bad", // ERROR: range pattern '10..LOW' is empty
+        _       => "other",
+    }
+
+    f = match input.x {
+        5..=5 => "ok",
+        9..-1 => "bad", // ERROR: range pattern '9..-1' is empty
+        _     => "other",
+    }
+
+    g = match input.x { // ERROR: match expression is not exhaustive: add a wildcard '_' or bare identifier arm
+        ..0 => "neg",
+        0.. => "pos",
+    }
+
+    out ok = a
+}

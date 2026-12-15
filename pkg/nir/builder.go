@@ -397,28 +397,73 @@ func (b *Builder) strictBool(cond exprResult) exprResult {
 	return symResult(matchSym)
 }
 
+func (b *Builder) buildPatternCond(p *ast.MatchPattern, scrutSym int) exprResult {
+	compare := func(op OpKind, rhs ast.Expr) exprResult {
+		sym := b.allocSymbol()
+		b.addOp(op, []RawExpr{symResult(scrutSym).toRawExpr(), b.buildExpr(rhs).toRawExpr()}, &sym)
+		return symResult(sym)
+	}
+
+	switch p.Kind {
+	case ast.PatternIn:
+		return compare(OpIn, p.Value)
+	case ast.PatternRange:
+		// lo <= s < hi (or s <= hi); the parser never builds a range with both sides open
+		var conds []exprResult
+		if p.Lo != nil {
+			conds = append(conds, compare(OpGte, p.Lo))
+		}
+		if p.Hi != nil {
+			op := OpLt
+			if p.Inclusive {
+				op = OpLte
+			}
+			conds = append(conds, compare(op, p.Hi))
+		}
+		if len(conds) == 1 {
+			return conds[0]
+		}
+		sym := b.allocSymbol()
+		b.addOp(OpAnd, []RawExpr{conds[0].toRawExpr(), conds[1].toRawExpr()}, &sym)
+		return symResult(sym)
+	default:
+		return compare(OpEq, p.Value)
+	}
+}
+
+// builds `(alt1 || alt2 || ...) && guard`
 func (b *Builder) buildArmCondition(arm *ast.MatchArm, scrutSym int) exprResult {
 	var cond exprResult
-	hasLitCond := false
-	if _, isIdent := arm.Pattern.(*ast.Identifier); !isIdent {
-		patRes := b.buildExpr(arm.Pattern)
-		eqSym := b.allocSymbol()
-		b.addOp(OpEq, []RawExpr{symResult(scrutSym).toRawExpr(), patRes.toRawExpr()}, &eqSym)
-		cond = symResult(eqSym)
-		hasLitCond = true
+	hasCond, strict := false, arm.Guard != nil
+	// semantics allows a binding only as an arm's sole pattern
+	if arm.Patterns[0].Kind != ast.PatternBinding {
+		for _, p := range arm.Patterns {
+			c := b.buildPatternCond(p, scrutSym)
+			// `in` and range tests are undefined on a value of the wrong type
+			strict = strict || p.Kind == ast.PatternIn || p.Kind == ast.PatternRange
+			if !hasCond {
+				cond, hasCond = c, true
+				continue
+			}
+			orSym := b.allocSymbol()
+			b.addOp(OpOr, []RawExpr{cond.toRawExpr(), c.toRawExpr()}, &orSym)
+			cond = symResult(orSym)
+		}
 	}
 
-	if arm.Guard == nil {
-		return cond
+	if arm.Guard != nil {
+		guard := b.buildExpr(arm.Guard)
+		if hasCond {
+			andSym := b.allocSymbol()
+			b.addOp(OpAnd, []RawExpr{cond.toRawExpr(), guard.toRawExpr()}, &andSym)
+			guard = symResult(andSym)
+		}
+		cond = guard
 	}
-
-	guard := b.buildExpr(arm.Guard)
-	if hasLitCond {
-		andSym := b.allocSymbol()
-		b.addOp(OpAnd, []RawExpr{cond.toRawExpr(), guard.toRawExpr()}, &andSym)
-		guard = symResult(andSym)
+	if strict {
+		return b.strictBool(cond)
 	}
-	return b.strictBool(guard)
+	return cond
 }
 
 func (b *Builder) foldArm(arm *ast.MatchArm, scrutSym int, elseResult exprResult) exprResult {

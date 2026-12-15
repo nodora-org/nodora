@@ -582,19 +582,23 @@ func (sc *SemanticAnalyzer) VisitBinaryExpr(be *ast.BinaryExpr) error {
 		}
 		be.Annotate(types.BoolType)
 	case "in":
-		anyArray := types.NewArrayType(types.AnyType)
-		switch {
-		case !sc.isType(rightType, anyArray, types.StringType, types.ObjectType):
-			sc.addError(sc.errorAt(be, "operator '%s' cannot be applied to type '%s'", be.Op, rightType.String()))
-		case !sc.isType(rightType, anyArray) && !sc.isType(leftType, types.StringType):
-			sc.addError(sc.errorAt(be, "operator '%s' cannot be applied to '%s' and '%s'", be.Op, leftType.String(), rightType.String()))
-		}
+		sc.checkIn(be, leftType, rightType)
 		be.Annotate(types.BoolType)
 	default:
 		sc.addError(sc.errorAt(be, "invalid binary operator '%s'", be.Op))
 	}
 
 	return nil
+}
+
+func (sc *SemanticAnalyzer) checkIn(at ast.WithSpan, leftType, rightType types.Type) {
+	anyArray := types.NewArrayType(types.AnyType)
+	switch {
+	case !sc.isType(rightType, anyArray, types.StringType, types.ObjectType):
+		sc.addError(sc.errorAt(at, "operator 'in' cannot be applied to type '%s'", rightType.String()))
+	case !sc.isType(rightType, anyArray) && !sc.isType(leftType, types.StringType):
+		sc.addError(sc.errorAt(at, "operator 'in' cannot be applied to '%s' and '%s'", leftType.String(), rightType.String()))
+	}
 }
 
 func (sc *SemanticAnalyzer) VisitUnaryExpr(ue *ast.UnaryExpr) error {
@@ -681,11 +685,13 @@ func (sc *SemanticAnalyzer) isMatchExhaustive(scrutType types.Type, arms []*ast.
 			if arm.Guard != nil {
 				continue
 			}
-			if bl, ok := arm.Pattern.(*ast.BoolLiteral); ok {
-				if bl.Value {
-					hasTrue = true
-				} else {
-					hasFalse = true
+			for _, p := range arm.Patterns {
+				if bl, ok := p.Value.(*ast.BoolLiteral); ok && p.Kind == ast.PatternLiteral {
+					if bl.Value {
+						hasTrue = true
+					} else {
+						hasFalse = true
+					}
 				}
 			}
 		}
@@ -694,6 +700,77 @@ func (sc *SemanticAnalyzer) isMatchExhaustive(scrutType types.Type, arms []*ast.
 		}
 	}
 	return false
+}
+
+func (sc *SemanticAnalyzer) checkPattern(p *ast.MatchPattern, inAlts bool, scrutType types.Type, scrut ast.Expr) {
+	switch p.Kind {
+	case ast.PatternBinding:
+		if inAlts {
+			// a binding matches everything, so the other alternatives would be
+			// dead, and a name bound in only some of them has no clear value
+			sc.addError(sc.errorAt(p, "pattern alternatives cannot contain a binding or '_'"))
+			return
+		}
+		if p.Name != "_" {
+			if err := sc.declareSymbol(p.Name, scrutType, symbolKindVar, scrut, p.Span); err != nil {
+				sc.addError(err)
+			}
+		}
+	case ast.PatternLiteral:
+		if err := p.Value.Accept(sc); err != nil {
+			sc.addError(err)
+		}
+		patType := sc.inferType(p.Value)
+		// a null pattern is an equality check, allowed against any scrutinee
+		if !patType.Equals(types.NullType) && !sc.typesCompatible(scrutType, patType) {
+			sc.addError(sc.errorAt(p, "match pattern type '%s' is incompatible with scrutinee type '%s'", patType.String(), scrutType.String()))
+		}
+	case ast.PatternIn:
+		if err := p.Value.Accept(sc); err != nil {
+			sc.addError(err)
+		}
+		sc.checkIn(p, scrutType, sc.inferType(p.Value))
+	case ast.PatternRange:
+		if !sc.isType(scrutType, types.NumberType) {
+			sc.addError(sc.errorAt(p, "range pattern cannot match scrutinee type '%s'", scrutType.String()))
+		}
+		for _, bound := range []ast.Expr{p.Lo, p.Hi} {
+			if bound == nil {
+				continue
+			}
+			if err := bound.Accept(sc); err != nil {
+				sc.addError(err)
+				continue
+			}
+			if t := sc.inferType(bound); !sc.isType(t, types.NumberType) {
+				sc.addError(sc.errorAt(bound, "range bound must be a number, got '%s'", t.String()))
+			}
+		}
+		// with both bounds known, reject a range nothing can match
+		lo, lok := sc.constNumber(p.Lo)
+		hi, hok := sc.constNumber(p.Hi)
+		if lok && hok && (lo > hi || (lo == hi && !p.Inclusive)) {
+			sc.addError(sc.errorAt(p, "range pattern '%s' is empty", p.String()))
+		}
+	}
+}
+
+func (sc *SemanticAnalyzer) constNumber(expr ast.Expr) (float64, bool) {
+	if expr == nil {
+		return 0, false
+	}
+	resolved, _ := sc.resolveExpr(expr)
+	switch e := resolved.(type) {
+	case *ast.NumberLiteral:
+		return e.Value, true
+	case *ast.UnaryExpr:
+		if e.Op == "-" {
+			if v, ok := sc.constNumber(e.Expr); ok {
+				return -v, true
+			}
+		}
+	}
+	return 0, false
 }
 
 func (sc *SemanticAnalyzer) VisitMatchExpr(m *ast.MatchExpr) error {
@@ -710,22 +787,8 @@ func (sc *SemanticAnalyzer) VisitMatchExpr(m *ast.MatchExpr) error {
 	for i, arm := range m.Arms {
 		sc.pushScope()
 
-		switch p := arm.Pattern.(type) {
-		case *ast.Identifier:
-			if p.Name != "_" {
-				if err := sc.declareSymbol(p.Name, scrutType, symbolKindVar, m.Value, p.Span); err != nil {
-					sc.addError(err)
-				}
-			}
-		default:
-			if err := arm.Pattern.Accept(sc); err != nil {
-				sc.addError(err)
-			}
-			patType := sc.inferType(arm.Pattern)
-			// a null pattern is an equality check, allowed against any scrutinee
-			if !patType.Equals(types.NullType) && !sc.typesCompatible(scrutType, patType) {
-				sc.addError(sc.errorAt(arm.Pattern, "match pattern type '%s' is incompatible with scrutinee type '%s'", patType.String(), scrutType.String()))
-			}
+		for _, p := range arm.Patterns {
+			sc.checkPattern(p, len(arm.Patterns) > 1, scrutType, m.Value)
 		}
 
 		if arm.Guard != nil {

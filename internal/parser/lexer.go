@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"nodora.org/nodora/internal/ast"
@@ -31,6 +32,7 @@ var tokenDisplay = map[string]string{
 	"PLUS": "'+'", "MINUS": "'-'", "STAR": "'*'", "SLASH": "'/'", "MOD": "'%'",
 	"GT": "'>'", "LT": "'<'", "GTE": "'>='", "LTE": "'<='", "EQ": "'=='", "NEQ": "'!='",
 	"AND": "'&&'", "OR": "'||'", "NOT": "'!'", "ASSIGN": "'='", "FATARROW": "'=>'", "PIPE": "'|'",
+	"DOTDOT": "'..'", "DOTDOTEQ": "'..='",
 }
 
 func init() {
@@ -75,6 +77,8 @@ func (l *lexer) Lex(lval *yySymType) int {
 	// skip whitespace and comments
 	for {
 		if l.pos >= len(l.input) {
+			// an "unexpected end of input" error points at the end
+			l.tokLine, l.tokCol = l.line, l.col
 			return 0
 		}
 		c := l.input[l.pos]
@@ -92,9 +96,9 @@ func (l *lexer) Lex(lval *yySymType) int {
 		}
 		// line comment // ...
 		if c == '/' && l.pos+1 < len(l.input) && l.input[l.pos+1] == '/' {
-			l.pos += 2
+			l.advance(2)
 			for l.pos < len(l.input) && l.input[l.pos] != '\n' {
-				l.pos++
+				l.advance(1)
 			}
 			continue
 		}
@@ -113,6 +117,19 @@ func (l *lexer) Lex(lval *yySymType) int {
 	setSpan := func() {
 		lval.span.Start = ast.Position{Line: startLine, Col: startCol}
 		lval.span.End = ast.Position{Line: l.line, Col: l.col}
+	}
+
+	// range operators: "..=" is inclusive, ".." exclusive. In "0..=>" the
+	// '=' belongs to "=>", so that is an open range "0.." followed by "=>".
+	if l.peek(0) == '.' && l.peek(1) == '.' {
+		if l.peek(2) == '=' && l.peek(3) != '>' {
+			l.advance(3)
+			setSpan()
+			return DOTDOTEQ
+		}
+		l.advance(2)
+		setSpan()
+		return DOTDOT
 	}
 
 	// two-char tokens
@@ -477,5 +494,9 @@ func readEscape(s string) (string, int, string) {
 		return string(rune(v)), n, ""
 	}
 	r, _ := utf8.DecodeRuneInString(s[1:])
+	if !unicode.IsPrint(r) {
+		// a line break or tab after the backslash would break the message
+		return "", 0, fmt.Sprintf(`invalid escape sequence: '\' followed by U+%04X (use '\\' for a backslash)`, r)
+	}
 	return "", 0, fmt.Sprintf(`invalid escape sequence '\%c' (use '\\' for a backslash)`, r)
 }

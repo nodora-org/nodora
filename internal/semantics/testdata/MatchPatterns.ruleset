@@ -1,0 +1,42 @@
+rule MatchPatterns {
+    a = match input.x {
+        1 | 2 | 3 => "small",
+        in [4, 5] => "medium",
+        _         => "other",
+    }
+
+    b = match input.x {
+        1 | n => "bad", // ERROR: pattern alternatives cannot contain a binding or '_'
+        _     => "other",
+    }
+
+    c = match input.x {
+        _ | 1 => "bad", // ERROR: pattern alternatives cannot contain a binding or '_'
+        _     => "other",
+    }
+
+    d = match "s" {
+        "a" | 1 => "bad", // ERROR: match pattern type 'number' is incompatible with scrutinee type 'string'
+        _       => "other",
+    }
+
+    e = match "s" {
+        in 5 => "bad", // ERROR: operator 'in' cannot be applied to type 'number'
+        _    => "other",
+    }
+
+    f = match 1 {
+        in "abc" => "bad", // ERROR: operator 'in' cannot be applied to 'number' and 'string'
+        _        => "other",
+    }
+
+    g = match true {
+        true | false => "ok",
+    }
+
+    h = match input.x { // ERROR: match expression is not exhaustive: add a wildcard '_' or bare identifier arm
+        1 | 2 => "bad",
+    }
+
+    out ok = a + g
+}

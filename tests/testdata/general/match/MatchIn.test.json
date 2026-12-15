@@ -1,0 +1,31 @@
+[
+  {
+    "name": "const list",
+    "strict": true,
+    "input": { "country": "fr", "blocked": [], "code": "ab", "aliases": {} },
+    "expected": { "outputs": { "region": "eu", "kind": "short" } }
+  },
+  {
+    "name": "input list and object key",
+    "strict": true,
+    "input": {
+      "country": "ru",
+      "blocked": ["ru"],
+      "code": "x",
+      "aliases": { "x": 1 }
+    },
+    "expected": { "outputs": { "region": "blocked", "kind": "alias" } }
+  },
+  {
+    "name": "literal mixed with in",
+    "strict": true,
+    "input": { "country": "mx", "blocked": [], "code": "zz", "aliases": {} },
+    "expected": { "outputs": { "region": "north_america", "kind": "unknown" } }
+  },
+  {
+    "name": "missing or wrong-type collection falls through instead of making the match undefined",
+    "strict": true,
+    "input": { "country": "jp", "blocked": 5, "code": "zz" },
+    "expected": { "outputs": { "region": "other", "kind": "unknown" } }
+  }
+]

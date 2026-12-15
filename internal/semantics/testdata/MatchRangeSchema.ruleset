@@ -1,0 +1,12 @@
+rule MatchRangeSchema for Profile {
+    a = match input.age {
+        18.. => "adult",
+        _    => "minor",
+    }
+    // the schema types the field as string
+    b = match input.name {
+        1..5 => "bad", // ERROR: range pattern cannot match scrutinee type 'string'
+        _    => "other",
+    }
+    out ok = a
+}

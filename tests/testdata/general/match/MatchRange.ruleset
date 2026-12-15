@@ -1,0 +1,38 @@
+const LOW = 100
+const HIGH = 500
+
+rule MatchRangeRule {
+    // half-open ranges chain without gaps or overlaps
+    out tier = match input.requests {
+        ..LOW      => "normal",
+        LOW..HIGH  => "elevated",
+        HIGH..1000 => "warning",
+        1000..     => "critical",
+        // ranges never make a match exhaustive: a non-number reaches here
+        _          => "unknown",
+    }
+    // inclusive ranges, negative bounds, alternatives and guards
+    out band = match input.score {
+        -10..=-1            => "negative",
+        0                   => "zero",
+        1..=10 | 90..=100   => "edge",
+        n when n > 100      => "over",
+        11..90              => "middle",
+        _                   => "other",
+    }
+    // open end written right before '=>', without a space
+    out big = match input.requests {
+        1000..=> true,
+        _ => false,
+    }
+    out upto = match input.requests {
+        ..=LOW => "at most low",
+        _ => "above low",
+    }
+    // decimal, separated and exponent bounds
+    out scale = match input.requests {
+        0.5..1.5    => "about one",
+        1_000..1e6  => "thousands",
+        _           => "other",
+    }
+}

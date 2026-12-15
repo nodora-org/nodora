@@ -162,9 +162,11 @@ func (bv *BaseVisitor) VisitMatchExpr(m *MatchExpr) error {
 		return err
 	}
 	for _, arm := range m.Arms {
-		if _, isIdent := arm.Pattern.(*Identifier); !isIdent {
-			if err := arm.Pattern.(Node).Accept(bv); err != nil {
-				return err
+		for _, p := range arm.Patterns {
+			for _, e := range p.Exprs() {
+				if err := e.(Node).Accept(bv); err != nil {
+					return err
+				}
 			}
 		}
 		if arm.Guard != nil {

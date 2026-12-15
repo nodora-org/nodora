@@ -23,6 +23,8 @@ import (
     props   []ast.ObjectProperty
     arm     *ast.MatchArm
     arms    []*ast.MatchArm
+    pat     *ast.MatchPattern
+    pats    []*ast.MatchPattern
 }
 
 %token <str> IDENT STRING NUMBER
@@ -30,7 +32,7 @@ import (
 %token <span> LPAREN RPAREN LBRACE RBRACE LBRACKET RBRACKET COLON COMMA QMARK DOT NAMESPACE
 %token <span> PLUS MINUS STAR SLASH MOD
 %token <span> GT LT GTE LTE EQ NEQ AND OR NOT ASSIGN FATARROW
-%token <span> PIPE
+%token <span> PIPE DOTDOT DOTDOTEQ
 
 %type <node> decl signal_decl rule_decl const_decl
 %type <nodes> decl_list
@@ -38,7 +40,7 @@ import (
 %type <params> param_list params_opt
 %type <stmt> stmt assign_stmt emit_stmt
 %type <stmts> stmt_list
-%type <expr> expr conditional_expr match_expr match_pattern
+%type <expr> expr conditional_expr match_expr literal_pattern range_bound
 %type <expr> logical_or_expr logical_and_expr equality_expr relational_expr membership_expr additive_expr multiplicative_expr unary_expr postfix_expr primary_expr
 %type <exprs> arg_list args_opt
 %type <str> field_name
@@ -46,6 +48,8 @@ import (
 %type <props> obj_prop_list obj_props_opt
 %type <arm> match_arm
 %type <arms> match_arms
+%type <pat> match_pattern
+%type <pats> pattern_alts
 
 %right QMARK
 %left OR
@@ -234,28 +238,83 @@ match_arms
     ;
 
 match_arm
-    : match_pattern FATARROW expr
+    : pattern_alts FATARROW expr
         {
-          a := &ast.MatchArm{Pattern: $1, Body: $3}
-          a.Span = $1.GetSpan().Merge($3.GetSpan())
+          a := &ast.MatchArm{Patterns: $1, Body: $3}
+          a.Span = $1[0].Span.Merge($3.GetSpan())
           $$ = a
         }
-    | match_pattern WHEN expr FATARROW expr
+    | pattern_alts WHEN expr FATARROW expr
         {
-          a := &ast.MatchArm{Pattern: $1, Guard: $3, Body: $5}
-          a.Span = $1.GetSpan().Merge($5.GetSpan())
+          a := &ast.MatchArm{Patterns: $1, Guard: $3, Body: $5}
+          a.Span = $1[0].Span.Merge($5.GetSpan())
           $$ = a
         }
+    ;
+
+pattern_alts
+    : match_pattern
+        { $$ = []*ast.MatchPattern{$1} }
+    | pattern_alts PIPE match_pattern
+        { $$ = append($1, $3) }
     ;
 
 match_pattern
     : IDENT
         {
+          p := &ast.MatchPattern{Kind: ast.PatternBinding, Name: $1}
+          p.Span = $<span>1
+          $$ = p
+        }
+    | literal_pattern
+        {
+          p := &ast.MatchPattern{Kind: ast.PatternLiteral, Value: $1}
+          p.Span = $1.GetSpan()
+          $$ = p
+        }
+    | IN postfix_expr
+        {
+          p := &ast.MatchPattern{Kind: ast.PatternIn, Value: $2}
+          p.Span = $1.Merge($2.GetSpan())
+          $$ = p
+        }
+    | range_bound DOTDOT range_bound
+        { $$ = rangePattern($1, $3, false, $1.GetSpan().Merge($3.GetSpan())) }
+    | range_bound DOTDOTEQ range_bound
+        { $$ = rangePattern($1, $3, true, $1.GetSpan().Merge($3.GetSpan())) }
+    | range_bound DOTDOT
+        { $$ = rangePattern($1, nil, false, $1.GetSpan().Merge($2)) }
+    | DOTDOT range_bound
+        { $$ = rangePattern(nil, $2, false, $1.Merge($2.GetSpan())) }
+    | DOTDOTEQ range_bound
+        { $$ = rangePattern(nil, $2, true, $1.Merge($2.GetSpan())) }
+    ;
+
+range_bound
+    : NUMBER
+        {
+          n := &ast.NumberLiteral{Raw: $1}
+          n.Span = $<span>1
+          $$ = n
+        }
+    | MINUS NUMBER
+        {
+          n := &ast.NumberLiteral{Raw: $2}
+          n.Span = $<span>2
+          u := &ast.UnaryExpr{Op: "-", Expr: n}
+          u.Span = $1.Merge($<span>2)
+          $$ = u
+        }
+    | IDENT
+        {
           i := &ast.Identifier{Name: $1}
           i.Span = $<span>1
           $$ = i
         }
-    | NUMBER
+    ;
+
+literal_pattern
+    : NUMBER
         {
           n := &ast.NumberLiteral{Raw: $1}
           n.Span = $<span>1
@@ -582,6 +641,12 @@ obj_prop_list
     ;
 
 %%
+
+func rangePattern(lo, hi ast.Expr, inclusive bool, span ast.Span) *ast.MatchPattern {
+	p := &ast.MatchPattern{Kind: ast.PatternRange, Lo: lo, Hi: hi, Inclusive: inclusive}
+	p.Span = span
+	return p
+}
 
 type ParserError struct {
     Pos     *ast.Position `json:"pos"`

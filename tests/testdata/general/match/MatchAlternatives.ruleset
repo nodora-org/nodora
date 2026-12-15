@@ -1,0 +1,17 @@
+rule MatchAlternativesRule {
+    out region = match input.country {
+        "us" | "ca" | "mx" => "north_america",
+        "de" | "fr"        => "europe",
+        _                  => "other",
+    }
+    // a guard applies to the whole set of alternatives
+    out priority = match input.plan {
+        "pro" | "enterprise" when input.seats > 10 => "high",
+        "pro" | "enterprise"                       => "medium",
+        _                                          => "low",
+    }
+    // true | false covers a bool, so no '_' arm is needed
+    out flag = match input.seats > 10 {
+        true | false => "known",
+    }
+}

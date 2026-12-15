@@ -1,0 +1,16 @@
+signal Alert(id, level)
+
+rule MatchRangeSignalRule {
+    level = match input.requests {
+        ..100     => "none",
+        100..1000 => "warning",
+        _         => "critical",
+    }
+    // a range match as the emit condition
+    emit Alert(input.id, level) when match input.requests {
+        100.. => true,
+        _     => false,
+    }
+    // and as an emit argument
+    emit Alert(input.id, match input.requests { ..=0 => "idle", _ => "active" }) when input.requests <= 0
+}
