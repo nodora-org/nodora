@@ -1,0 +1,14 @@
+[
+  {
+    "name": "string right operand is undefined, guards still decide",
+    "strict": true,
+    "input": { "s": "abc" },
+    "expected": { "outputs": { "guarded": false, "negated": true } }
+  },
+  {
+    "name": "array right operand",
+    "strict": true,
+    "input": { "s": ["a"] },
+    "expected": { "outputs": { "guarded": true, "negated": true, "bare": true } }
+  }
+]

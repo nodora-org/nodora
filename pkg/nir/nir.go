@@ -600,7 +600,8 @@ func executeBinaryOp(op *Op, ctx *EvaluationContext) error {
 	case opcIn:
 		arr, ok := rval.AsArray()
 		if !ok {
-			return fmt.Errorf("right operand of '%v' must be an array, got %v", OpIn, rval.Type())
+			ctx.Slots[*op.Out] = core.U()
+			return nil
 		}
 		ctx.Slots[*op.Out] = core.Bool(contains(arr, lval))
 		return nil

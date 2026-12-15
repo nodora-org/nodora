@@ -1,0 +1,5 @@
+rule KeywordFieldsRule {
+    out a = input.match
+    out b = input.in.out
+    out c = { if: input.for, null: 1 }
+}

@@ -12,7 +12,34 @@ type lexer struct {
 	line      int
 	col       int
 	lastError string
+	lexFailed bool
 	result    *ast.Program
+	tokLine   int
+	tokCol    int
+}
+
+// readable names for tokens in syntax error messages
+var tokenDisplay = map[string]string{
+	"$end": "end of input", "$unk": "unknown token",
+	"IDENT": "identifier", "STRING": "string", "NUMBER": "number",
+	"LPAREN": "'('", "RPAREN": "')'", "LBRACE": "'{'", "RBRACE": "'}'",
+	"LBRACKET": "'['", "RBRACKET": "']'", "COLON": "':'", "COMMA": "','",
+	"QMARK": "'?'", "DOT": "'.'", "NAMESPACE": "'::'",
+	"PLUS": "'+'", "MINUS": "'-'", "STAR": "'*'", "SLASH": "'/'", "MOD": "'%'",
+	"GT": "'>'", "LT": "'<'", "GTE": "'>='", "LTE": "'<='", "EQ": "'=='", "NEQ": "'!='",
+	"AND": "'&&'", "OR": "'||'", "NOT": "'!'", "ASSIGN": "'='", "FATARROW": "'=>'", "PIPE": "'|'",
+}
+
+func init() {
+	yyErrorVerbose = true
+	for kw := range keywords {
+		tokenDisplay[strings.ToUpper(kw)] = "'" + kw + "'"
+	}
+	for i, name := range yyToknames {
+		if d, ok := tokenDisplay[name]; ok {
+			yyToknames[i] = d
+		}
+	}
 }
 
 var keywords = map[string]int{
@@ -77,6 +104,7 @@ func (l *lexer) Lex(lval *yySymType) int {
 	// Capture the start position of this token
 	startLine := l.line
 	startCol := l.col
+	l.tokLine, l.tokCol = startLine, startCol
 
 	// Helper to set span in lval
 	setSpan := func() {
@@ -161,8 +189,7 @@ func (l *lexer) Lex(lval *yySymType) int {
 			}
 			l.pos++
 		}
-		l.lastError = "unterminated string"
-		l.Error(l.lastError)
+		l.lexError("unterminated string")
 		return 0
 	}
 
@@ -294,12 +321,13 @@ func (l *lexer) Lex(lval *yySymType) int {
 		return IDENT
 	}
 
-	// numbers
 	if isDigit(ch) {
 		start := l.pos
-		for l.pos < len(l.input) && isDigit(l.input[l.pos]) {
+		l.skipDigits()
+		if l.pos+1 < len(l.input) && l.input[l.pos] == '.' && isDigit(l.input[l.pos+1]) {
 			l.pos++
 			l.col++
+			l.skipDigits()
 		}
 		lval.str = l.input[start:l.pos]
 		setSpan()
@@ -309,12 +337,26 @@ func (l *lexer) Lex(lval *yySymType) int {
 	// unknown character
 	l.pos++
 	l.col++
-	l.Error("unexpected character: " + string(ch))
+	l.lexError("unexpected character: " + string(ch))
 	return 0
 }
 
-func (l *lexer) Error(s string) {
+func (l *lexer) skipDigits() {
+	for l.pos < len(l.input) && isDigit(l.input[l.pos]) {
+		l.pos++
+		l.col++
+	}
+}
+
+func (l *lexer) lexError(s string) {
 	l.lastError = s
+	l.lexFailed = true
+}
+
+func (l *lexer) Error(s string) {
+	if !l.lexFailed {
+		l.lastError = s
+	}
 }
 
 // Helpers
@@ -327,7 +369,7 @@ func isAlphaNum(b byte) bool {
 }
 
 func isDigit(b byte) bool {
-	return (b >= '0' && b <= '9') || b == '.'
+	return b >= '0' && b <= '9'
 }
 
 // unescape handles basic string escapes (n, t, r, ", \\).

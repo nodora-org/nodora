@@ -121,6 +121,9 @@ func Eval(ctx context.Context, cmd *cli.Command) error {
 	ruleName := cmd.String("rule")
 	if ruleName == "" {
 		rules := evaluator.GetRuleNames()
+		if len(rules) == 0 {
+			return fmt.Errorf("%s contains no rules", filePath)
+		}
 		if len(rules) > 1 {
 			return fmt.Errorf("multiple rules found in %s: please specify which one to run using -r <rule_name>", filePath)
 		}

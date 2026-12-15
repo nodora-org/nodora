@@ -1,0 +1,9 @@
+[
+  {
+    "strict": true,
+    "input": { "match": "m", "in": { "out": 2 }, "for": true },
+    "expected": {
+      "outputs": { "a": "m", "b": 2, "c": { "if": true, "null": 1 } }
+    }
+  }
+]

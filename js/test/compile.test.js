@@ -31,8 +31,8 @@ async function compileError(src, options) {
 
 test("syntax error", async () => {
   const error = await compileError("rule R {\n  out x = \n}");
-  expect(error.message).toBe("3:2: syntax error");
-  expect(error.pos).toEqual({ line: 3, col: 1 });
+  expect(error.message).toBe("3:1: syntax error: unexpected '}'");
+  expect(error.pos).toEqual({ line: 3, col: 0 });
   expect(error.errors).toBeUndefined();
 });
 

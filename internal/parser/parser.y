@@ -41,6 +41,7 @@ import (
 %type <expr> expr conditional_expr match_expr match_pattern
 %type <expr> logical_or_expr logical_and_expr equality_expr relational_expr membership_expr additive_expr multiplicative_expr unary_expr postfix_expr primary_expr
 %type <exprs> arg_list args_opt
+%type <str> field_name
 %type <prop> obj_prop
 %type <props> obj_prop_list obj_props_opt
 %type <arm> match_arm
@@ -64,10 +65,10 @@ program
     ;
 
 decl_list
-    : decl_list decl
+    : /* empty */
+        { $$ = []ast.Node{} }
+    | decl_list decl
         { $$ = append($1, $2) }
-    | decl
-        { $$ = []ast.Node{$1} }
     ;
 
 decl
@@ -443,7 +444,7 @@ postfix_expr
           c.Span = $<span>1.Merge($4)
           $$ = c
         }
-    | postfix_expr DOT IDENT
+    | postfix_expr DOT field_name
         { 
           s := &ast.SelectorExpr{Expr: $1, Field: $3}
           s.Span = $1.GetSpan().Merge($<span>3)
@@ -535,7 +536,7 @@ arg_list
     ;
 
 obj_prop
-    : IDENT COLON expr
+    : field_name COLON expr
         { 
           p := ast.ObjectProperty{Key: $1, Value: $3}
           p.Span = $<span>1.Merge($3.GetSpan())
@@ -547,6 +548,25 @@ obj_prop
           p.Span = $<span>1.Merge($3.GetSpan())
           $$ = p
         }
+    ;
+
+field_name
+    : IDENT    { $$ = $1 }
+    | SIGNAL   { $$ = "signal" }
+    | RULE     { $$ = "rule" }
+    | CONST    { $$ = "const" }
+    | EMIT     { $$ = "emit" }
+    | WHEN     { $$ = "when" }
+    | OUT      { $$ = "out" }
+    | IN       { $$ = "in" }
+    | IF       { $$ = "if" }
+    | THEN     { $$ = "then" }
+    | ELSE     { $$ = "else" }
+    | MATCH    { $$ = "match" }
+    | FOR      { $$ = "for" }
+    | TRUE     { $$ = "true" }
+    | FALSE    { $$ = "false" }
+    | NULL     { $$ = "null" }
     ;
 
 obj_props_opt
@@ -571,7 +591,7 @@ type ParserError struct {
 }
 
 func (pe ParserError) Error() string {
-	return fmt.Sprintf("%s: %s", pe.Pos.String(), pe.Message)
+	return fmt.Sprintf("%d:%d: %s", pe.Pos.Line, pe.Pos.Col+1, pe.Message)
 }
 
 func Parse(input string) (*ast.Program, error) {
@@ -580,7 +600,7 @@ func Parse(input string) (*ast.Program, error) {
 
     if p.Parse(l) != 0 {
         return nil, &ParserError{
-            Pos: &ast.Position{ Line: l.line, Col: l.col },
+            Pos: &ast.Position{ Line: l.tokLine, Col: l.tokCol },
 			Message: l.lastError,
         }
     }

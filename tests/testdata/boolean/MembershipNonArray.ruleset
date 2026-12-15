@@ -1,0 +1,6 @@
+rule MembershipNonArrayRule {
+    s = input.s
+    out guarded = is_array(s) && "a" in s
+    out negated = !is_array(s) || "a" in s
+    out bare = "a" in s
+}
