@@ -1,0 +1,6 @@
+rule StringEscapesRule {
+    out basic = "a\tb\n\"q\"\\"
+    out bmp = "café"
+    out astral = "\u{1F600}"
+    out same = "\u{e9}" == "é"
+}

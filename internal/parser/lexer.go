@@ -1,7 +1,10 @@
 package parser
 
 import (
+	"fmt"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"nodora.org/nodora/internal/ast"
 )
@@ -161,32 +164,40 @@ func (l *lexer) Lex(lval *yySymType) int {
 
 	ch := l.input[l.pos]
 
-	// string literal
+	// string literal; escapes are decoded while scanning
 	if ch == '"' {
 		l.pos++
 		l.col++
-		start := l.pos
+		var b strings.Builder
 		for l.pos < len(l.input) {
-			if l.input[l.pos] == '"' {
-				raw := l.input[start:l.pos]
-				lval.str = unescape(raw)
+			c := l.input[l.pos]
+			if c == '"' {
+				lval.str = b.String()
 				l.pos++
 				l.col++
 				setSpan()
 				return STRING
 			}
-			if l.input[l.pos] == '\\' && l.pos+1 < len(l.input) {
-				// skip escape; the content is captured in unescape below
-				l.pos += 2
-				l.col += 2
+			if c == '\\' {
+				val, n, err := readEscape(l.input[l.pos:])
+				if err != "" {
+					// report the error at the backslash
+					l.tokLine, l.tokCol = l.line, l.col
+					l.lexError(err)
+					return 0
+				}
+				b.WriteString(val)
+				l.pos += n
+				l.col += n
 				continue
 			}
-			if l.input[l.pos] == '\n' {
+			if c == '\n' {
 				l.line++
 				l.col = 0
 			} else {
 				l.col++
 			}
+			b.WriteByte(c)
 			l.pos++
 		}
 		l.lexError("unterminated string")
@@ -372,30 +383,55 @@ func isDigit(b byte) bool {
 	return b >= '0' && b <= '9'
 }
 
-// unescape handles basic string escapes (n, t, r, ", \\).
-func unescape(s string) string {
-	var b strings.Builder
+func isHex(s string) bool {
 	for i := 0; i < len(s); i++ {
 		c := s[i]
-		if c == '\\' && i+1 < len(s) {
-			i++
-			switch s[i] {
-			case 'n':
-				b.WriteByte('\n')
-			case 't':
-				b.WriteByte('\t')
-			case 'r':
-				b.WriteByte('\r')
-			case '"':
-				b.WriteByte('"')
-			case '\\':
-				b.WriteByte('\\')
-			default:
-				b.WriteByte(s[i])
-			}
-		} else {
-			b.WriteByte(c)
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F') {
+			return false
 		}
 	}
-	return b.String()
+	return true
+}
+
+func readEscape(s string) (string, int, string) {
+	if len(s) < 2 {
+		return "", 0, "unterminated string"
+	}
+	switch s[1] {
+	case 'n':
+		return "\n", 2, ""
+	case 't':
+		return "\t", 2, ""
+	case 'r':
+		return "\r", 2, ""
+	case '"':
+		return `"`, 2, ""
+	case '\\':
+		return `\`, 2, ""
+	case 'u':
+		var hex string
+		var n int
+		if len(s) > 2 && s[2] == '{' {
+			end := strings.IndexByte(s, '}')
+			if end < 4 || end > 9 || !isHex(s[3:end]) {
+				return "", 0, `invalid unicode escape: '\u{' must be followed by 1 to 6 hex digits and '}'`
+			}
+			hex, n = s[3:end], end+1
+		} else {
+			if len(s) < 6 || !isHex(s[2:6]) {
+				return "", 0, `invalid unicode escape: '\u' must be followed by 4 hex digits, or use '\u{...}'`
+			}
+			hex, n = s[2:6], 6
+		}
+		v, _ := strconv.ParseUint(hex, 16, 32)
+		if v > utf8.MaxRune {
+			return "", 0, fmt.Sprintf(`invalid unicode escape: U+%X is out of range`, v)
+		}
+		if v >= 0xD800 && v <= 0xDFFF {
+			return "", 0, fmt.Sprintf(`invalid unicode escape: U+%X is a surrogate, use '\u{...}' with the full code point`, v)
+		}
+		return string(rune(v)), n, ""
+	}
+	r, _ := utf8.DecodeRuneInString(s[1:])
+	return "", 0, fmt.Sprintf(`invalid escape sequence '\%c' (use '\\' for a backslash)`, r)
 }

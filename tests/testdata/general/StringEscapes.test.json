@@ -1,0 +1,14 @@
+[
+  {
+    "strict": true,
+    "input": {},
+    "expected": {
+      "outputs": {
+        "basic": "a\tb\n\"q\"\\",
+        "bmp": "café",
+        "astral": "😀",
+        "same": true
+      }
+    }
+  }
+]
