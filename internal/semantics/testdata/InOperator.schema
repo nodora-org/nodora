@@ -1,0 +1,11 @@
+Address {
+  city: string
+  zip?: string
+}
+
+Applicant {
+  name: string
+  age: number
+  home: Address
+  tags: array<string>
+}

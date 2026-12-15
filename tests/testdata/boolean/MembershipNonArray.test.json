@@ -1,8 +1,8 @@
 [
   {
-    "name": "string right operand is undefined, guards still decide",
+    "name": "unsupported right operand is undefined, guards still decide",
     "strict": true,
-    "input": { "s": "abc" },
+    "input": { "s": 5 },
     "expected": { "outputs": { "guarded": false, "negated": true } }
   },
   {

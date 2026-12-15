@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"nodora.org/nodora/pkg/core"
 	"nodora.org/nodora/pkg/registry"
@@ -598,12 +599,7 @@ func executeBinaryOp(op *Op, ctx *EvaluationContext) error {
 		ctx.Slots[*op.Out] = core.Bool(!core.SafeEquals(lval, rval))
 		return nil
 	case opcIn:
-		arr, ok := rval.AsArray()
-		if !ok {
-			ctx.Slots[*op.Out] = core.U()
-			return nil
-		}
-		ctx.Slots[*op.Out] = core.Bool(contains(arr, lval))
+		ctx.Slots[*op.Out] = evaluateIn(lval, rval)
 		return nil
 	}
 
@@ -682,6 +678,31 @@ func kleeneOr(lval, rval core.Value) core.Value {
 	if lok && rok {
 		return core.Bool(lb || rb)
 	}
+	return core.U()
+}
+
+func evaluateIn(l, r core.Value) core.Value {
+	// array:  r has an element equal to l
+	if arr, ok := r.AsArray(); ok {
+		return core.Bool(contains(arr, l))
+	}
+
+	// string: l is a string and a substring of r
+	key, ok := l.AsString()
+	if !ok {
+		return core.U()
+	}
+	if s, ok := r.AsString(); ok {
+		return core.Bool(strings.Contains(s, key))
+	}
+
+	// object: l is a string and a key of r (a null value counts as present)
+	if obj, ok := r.AsObject(); ok {
+		_, exists := obj[key]
+		return core.Bool(exists)
+	}
+
+	// any other combination is undefined
 	return core.U()
 }
 

@@ -1,0 +1,56 @@
+[
+  {
+    "name": "present",
+    "strict": true,
+    "input": {
+      "needle": "a",
+      "text": "cat",
+      "obj": { "a": 1, "n": null, "inner": { "x": false } },
+      "num": 1
+    },
+    "expected": {
+      "outputs": {
+        "substr": true,
+        "key": true,
+        "not_key": true,
+        "null_key": true,
+        "nested_key": true,
+        "literal": true
+      }
+    }
+  },
+  {
+    "name": "absent",
+    "strict": true,
+    "input": {
+      "needle": "z",
+      "text": "cat",
+      "obj": { "a": 1, "inner": {} },
+      "num": 1
+    },
+    "expected": {
+      "outputs": {
+        "substr": false,
+        "key": false,
+        "not_key": true,
+        "null_key": false,
+        "nested_key": false,
+        "literal": true
+      }
+    }
+  },
+  {
+    "name": "empty needle is a substring of any string",
+    "strict": true,
+    "input": { "needle": "", "text": "cat", "obj": {} },
+    "expected": {
+      "outputs": {
+        "substr": true,
+        "key": false,
+        "not_key": true,
+        "null_key": false,
+        "literal": true
+      }
+    }
+  }
+]

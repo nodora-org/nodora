@@ -582,8 +582,12 @@ func (sc *SemanticAnalyzer) VisitBinaryExpr(be *ast.BinaryExpr) error {
 		}
 		be.Annotate(types.BoolType)
 	case "in":
-		if !sc.isType(rightType, types.NewArrayType(types.AnyType)) {
+		anyArray := types.NewArrayType(types.AnyType)
+		switch {
+		case !sc.isType(rightType, anyArray, types.StringType, types.ObjectType):
 			sc.addError(sc.errorAt(be, "operator '%s' cannot be applied to type '%s'", be.Op, rightType.String()))
+		case !sc.isType(rightType, anyArray) && !sc.isType(leftType, types.StringType):
+			sc.addError(sc.errorAt(be, "operator '%s' cannot be applied to '%s' and '%s'", be.Op, leftType.String(), rightType.String()))
 		}
 		be.Annotate(types.BoolType)
 	default:

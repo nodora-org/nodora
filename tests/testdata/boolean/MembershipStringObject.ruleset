@@ -1,0 +1,9 @@
+rule MembershipStringObjectRule {
+    out substr = input.needle in input.text
+    out key = input.needle in input.obj
+    out not_key = !("missing" in input.obj)
+    out null_key = "n" in input.obj
+    out nested_key = "x" in input.obj.inner
+    out literal = "ell" in "hello"
+    out non_string_key = input.num in input.obj
+}

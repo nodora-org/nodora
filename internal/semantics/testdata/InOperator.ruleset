@@ -1,0 +1,20 @@
+rule InOperator for Applicant {
+    // array: element membership, any left type
+    a1 = "vip" in input.tags
+    a2 = 1 in [1, 2]
+
+    // string: substring
+    s1 = "an" in input.name
+    s2 = "x" in "xyz"
+
+    // object or record: key exists
+    o1 = "zip" in input.home
+    o2 = "a" in {a: 1}
+
+    // string and object need a string on the left
+    e1 = 1 in input.name     // ERROR: operator 'in' cannot be applied to 'number' and 'string'
+    e2 = true in input.home  // ERROR: operator 'in' cannot be applied to 'bool' and 'Address'
+    e3 = "a" in input.age    // ERROR: operator 'in' cannot be applied to type 'number'
+
+    out ok = a1 && a2 && s1 && s2 && o1 && o2
+}
