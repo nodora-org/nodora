@@ -133,6 +133,8 @@ params_opt
         { $$ = []ast.Param{} }
     | param_list
         { $$ = $1 }
+    | param_list COMMA
+        { $$ = $1 }
     ;
 
 stmt_list
@@ -501,12 +503,6 @@ primary_expr
           a.Span = $1.Merge($3)
           $$ = a
         }
-    | LBRACKET arg_list COMMA RBRACKET
-        {
-          a := &ast.ArrayLiteral{Elements: $2}
-          a.Span = $1.Merge($4)
-          $$ = a
-        }
     | LBRACE obj_props_opt RBRACE
         { ol := &ast.ObjectLiteral{Properties: $2}
           ol.Span = $1.Merge($3)
@@ -525,6 +521,8 @@ args_opt
     :
         { $$ = []ast.Expr{} }
     | arg_list
+        { $$ = $1 }
+    | arg_list COMMA
         { $$ = $1 }
     ;
 

@@ -15,6 +15,11 @@ func TestParseValid(t *testing.T) {
 		`rule R { out x = { if: 1, null: 2, rule: input.when } }`,
 		`rule R { out x = [1, 2][0] }`,
 		`rule R { out x = "C:\\dir\n\t\r\"" }`,
+		// trailing commas
+		"signal S(a, b,)\nrule R { emit S(1, 2,) when true }",
+		"rule R {\n  out x = max(\n    1,\n    2,\n  )\n}",
+		`rule R { out x = arrays::map([1, 2,], |v| v,) }`,
+		`rule R { out x = [1,] }`,
 	} {
 		if _, err := Parse(src); err != nil {
 			t.Errorf("Parse(%q): %v", src, err)
@@ -46,6 +51,38 @@ func TestParseErrors(t *testing.T) {
 		}
 		if err.Error() != tt.want {
 			t.Errorf("Parse(%q):\n got: %s\nwant: %s", tt.src, err.Error(), tt.want)
+		}
+	}
+}
+
+func TestTrailingCommas(t *testing.T) {
+	prog, err := Parse("signal S(a, b,)\nrule R { emit S(1, 2,) out x = f(1,) out y = [1, 2,] }")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(prog.Decls[0].(*ast.Signal).Params); n != 2 {
+		t.Errorf("signal params: got %d, want 2", n)
+	}
+	stmts := prog.Decls[1].(*ast.Rule).Statements
+	if n := len(stmts[0].(*ast.EmitStatement).Args); n != 2 {
+		t.Errorf("emit args: got %d, want 2", n)
+	}
+	if n := len(stmts[1].(*ast.Assignment).Expr.(*ast.CallExpr).Args); n != 1 {
+		t.Errorf("call args: got %d, want 1", n)
+	}
+	if n := len(stmts[2].(*ast.Assignment).Expr.(*ast.ArrayLiteral).Elements); n != 2 {
+		t.Errorf("array elements: got %d, want 2", n)
+	}
+
+	for _, src := range []string{
+		"rule R { out x = f(,) }",
+		"rule R { out x = f(1,,) }",
+		"rule R { out x = [,] }",
+		"signal S(,)",
+		"rule R { out x = arrays::map([1], |v,| v) }",
+	} {
+		if _, err := Parse(src); err == nil {
+			t.Errorf("Parse(%q): expected an error", src)
 		}
 	}
 }
