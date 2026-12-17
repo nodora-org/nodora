@@ -46,8 +46,8 @@ import (
 %type <str> field_name
 %type <prop> obj_prop
 %type <props> obj_prop_list obj_props_opt
-%type <arm> match_arm
-%type <arms> match_arms
+%type <arm> match_arm cond_arm
+%type <arms> match_arms cond_arms
 %type <pat> match_pattern
 %type <pats> pattern_alts
 
@@ -228,6 +228,30 @@ match_expr
           m.Span = $1.Merge($6)
           $$ = m
         }
+    | MATCH LBRACE cond_arms RBRACE
+        {
+          m := &ast.MatchExpr{Arms: $3}
+          m.Span = $1.Merge($4)
+          $$ = m
+        }
+    | MATCH LBRACE cond_arms COMMA RBRACE
+        {
+          m := &ast.MatchExpr{Arms: $3}
+          m.Span = $1.Merge($5)
+          $$ = m
+        }
+    ;
+
+cond_arms
+    : cond_arm
+        { $$ = []*ast.MatchArm{$1} }
+    | cond_arms COMMA cond_arm
+        { $$ = append($1, $3) }
+    ;
+
+cond_arm
+    : expr FATARROW expr
+        { $$ = condArm($1, $3) }
     ;
 
 match_arms
@@ -646,6 +670,18 @@ func rangePattern(lo, hi ast.Expr, inclusive bool, span ast.Span) *ast.MatchPatt
 	p := &ast.MatchPattern{Kind: ast.PatternRange, Lo: lo, Hi: hi, Inclusive: inclusive}
 	p.Span = span
 	return p
+}
+
+// builds `_ when cond => body`, or the catch-all when cond is '_'
+func condArm(cond, body ast.Expr) *ast.MatchArm {
+	p := &ast.MatchPattern{Kind: ast.PatternBinding, Name: "_"}
+	p.Span = cond.GetSpan()
+	a := &ast.MatchArm{Patterns: []*ast.MatchPattern{p}, Body: body}
+	if id, ok := cond.(*ast.Identifier); !ok || id.Name != "_" {
+		a.Guard = cond
+	}
+	a.Span = cond.GetSpan().Merge(body.GetSpan())
+	return a
 }
 
 type ParserError struct {

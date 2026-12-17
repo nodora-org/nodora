@@ -496,7 +496,7 @@ func (a *MatchArm) patternString() string {
 type MatchExpr struct {
 	Typed
 	Span
-	Value Expr
+	Value Expr // may be nil (no scrutinee)
 	Arms  []*MatchArm
 }
 
@@ -507,11 +507,16 @@ func (m *MatchExpr) Accept(visitor Visitor) error {
 func (m *MatchExpr) String() string {
 	arms := make([]string, len(m.Arms))
 	for i, arm := range m.Arms {
-		if arm.Guard != nil {
+		if m.Value == nil && arm.Guard != nil {
+			arms[i] = fmt.Sprintf("%v => %v", arm.Guard, arm.Body)
+		} else if arm.Guard != nil {
 			arms[i] = fmt.Sprintf("%s when %v => %v", arm.patternString(), arm.Guard, arm.Body)
 		} else {
 			arms[i] = fmt.Sprintf("%s => %v", arm.patternString(), arm.Body)
 		}
+	}
+	if m.Value == nil {
+		return fmt.Sprintf("match { %s }", strings.Join(arms, ", "))
 	}
 	return fmt.Sprintf("match %v { %s }", m.Value, strings.Join(arms, ", "))
 }

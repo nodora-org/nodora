@@ -158,8 +158,10 @@ func (bv *BaseVisitor) VisitReservedObject(ro *ReservedObject) error {
 }
 
 func (bv *BaseVisitor) VisitMatchExpr(m *MatchExpr) error {
-	if err := m.Value.(Node).Accept(bv); err != nil {
-		return err
+	if m.Value != nil {
+		if err := m.Value.(Node).Accept(bv); err != nil {
+			return err
+		}
 	}
 	for _, arm := range m.Arms {
 		for _, p := range arm.Patterns {

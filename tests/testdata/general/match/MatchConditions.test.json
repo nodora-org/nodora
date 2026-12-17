@@ -1,0 +1,26 @@
+[
+  {
+    "name": "first true condition wins",
+    "strict": true,
+    "input": { "a": true, "b": true, "n": 500, "force": false },
+    "expected": { "outputs": { "reason": "a", "size": "large" } }
+  },
+  {
+    "name": "later condition",
+    "strict": true,
+    "input": { "a": false, "b": true, "n": 2, "force": false },
+    "expected": { "outputs": { "reason": "b", "size": "small" } }
+  },
+  {
+    "name": "no condition holds",
+    "strict": true,
+    "input": { "a": false, "b": false, "n": 50, "force": false },
+    "expected": { "outputs": { "reason": "", "size": "other" } }
+  },
+  {
+    "name": "an undefined condition falls through",
+    "strict": true,
+    "input": { "b": true, "n": 50, "force": false },
+    "expected": { "outputs": { "reason": "b", "size": "b" } }
+  }
+]

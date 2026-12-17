@@ -22,6 +22,10 @@ func TestParseValid(t *testing.T) {
 		`rule R { out x = [1,] }`,
 		// pattern alternatives next to lambdas, which also use '|'
 		`rule R { out x = arrays::map(input.xs, |v| match v { "a" | "b" => |w| w, in [1] | 2 => |w| w, _ => |w| w }) }`,
+		// a match without a scrutinee next to one whose scrutinee is an object
+		`rule R { out x = match { a => 1, "s" == b => 2, {c: 1}.c == 1 => 3, _ => 4, } }`,
+		`rule R { out x = match { a: 1, "b": 2 } { _ => 1 } }`,
+		`rule R { out x = match {} { _ => 1 } }`,
 	} {
 		if _, err := Parse(src); err != nil {
 			t.Errorf("Parse(%q): %v", src, err)

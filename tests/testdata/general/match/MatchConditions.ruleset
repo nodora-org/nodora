@@ -1,0 +1,13 @@
+rule MatchConditionsRule {
+    // without a scrutinee every arm is a condition, and the first true one wins
+    out reason = match {
+        input.a => "a",
+        input.b => "b",
+        _       => "",
+    }
+    out size = match {
+        input.n > 100 || input.force => "large",
+        input.n in [1, 2, 3]         => "small",
+        _                            => match { input.b => "b", _ => "other" },
+    }
+}

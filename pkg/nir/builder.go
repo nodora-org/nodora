@@ -483,7 +483,10 @@ func (b *Builder) foldArm(arm *ast.MatchArm, scrutSym int, elseResult exprResult
 }
 
 func (b *Builder) buildMatchExpr(expr *ast.MatchExpr) exprResult {
-	scrutSym := b.materialize(b.buildExpr(expr.Value))
+	var scrutSym int // unused without a scrutinee
+	if expr.Value != nil {
+		scrutSym = b.materialize(b.buildExpr(expr.Value))
+	}
 
 	// use the last arm as the chain's terminal branch
 	catchAllIdx := len(expr.Arms) - 1
@@ -502,6 +505,10 @@ func (b *Builder) buildMatchExpr(expr *ast.MatchExpr) exprResult {
 
 	for i := catchAllIdx - 1; i >= 0; i-- {
 		elseResult = b.foldArm(expr.Arms[i], scrutSym, elseResult)
+	}
+
+	if expr.Value == nil {
+		return elseResult
 	}
 
 	// gate on the scrutinee being defined: a defined value always resolves

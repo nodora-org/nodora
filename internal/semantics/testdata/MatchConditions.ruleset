@@ -1,0 +1,17 @@
+rule MatchConditions {
+    a = match {
+        input.x => "x",
+        _       => "other",
+    }
+
+    b = match {
+        "s" => "bad", // ERROR: match condition must be of type bool, got 'string'
+        _   => "other",
+    }
+
+    c = match { // ERROR: match expression is not exhaustive: add a wildcard '_' arm
+        input.x => "bad",
+    }
+
+    out ok = a + b + c
+}

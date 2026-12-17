@@ -774,13 +774,18 @@ func (sc *SemanticAnalyzer) constNumber(expr ast.Expr) (float64, bool) {
 }
 
 func (sc *SemanticAnalyzer) VisitMatchExpr(m *ast.MatchExpr) error {
-	if err := m.Value.Accept(sc); err != nil {
-		sc.addError(err)
+	var scrutType types.Type
+	hint, condName := "add a wildcard '_' arm", "match condition"
+	if m.Value != nil {
+		if err := m.Value.Accept(sc); err != nil {
+			sc.addError(err)
+		}
+		scrutType = sc.inferType(m.Value)
+		hint, condName = "add a wildcard '_' or bare identifier arm", "match guard"
 	}
-	scrutType := sc.inferType(m.Value)
 
 	if !sc.isMatchExhaustive(scrutType, m.Arms) {
-		sc.addError(sc.errorAt(m, "match expression is not exhaustive: add a wildcard '_' or bare identifier arm"))
+		sc.addError(sc.errorAt(m, "match expression is not exhaustive: %s", hint))
 	}
 
 	var firstBodyType types.Type
@@ -797,7 +802,7 @@ func (sc *SemanticAnalyzer) VisitMatchExpr(m *ast.MatchExpr) error {
 			}
 			guardType := sc.inferType(arm.Guard)
 			if !sc.isType(guardType, types.BoolType) {
-				sc.addError(sc.errorAt(arm.Guard, "match guard must be of type bool, got '%s'", guardType.String()))
+				sc.addError(sc.errorAt(arm.Guard, "%s must be of type bool, got '%s'", condName, guardType.String()))
 			}
 		}
 
