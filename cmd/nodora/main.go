@@ -8,6 +8,7 @@ import (
 	"github.com/urfave/cli/v3"
 	version "nodora.org/nodora"
 	"nodora.org/nodora/cmd/nodora/actions"
+	"nodora.org/nodora/pkg/diag"
 	"nodora.org/nodora/pkg/nir"
 	_ "nodora.org/nodora/pkg/registry/all"
 )
@@ -92,6 +93,20 @@ func main() {
 						Name:  "trace-lambda-frames",
 						Value: nir.DefaultMaxLambdaFrames,
 						Usage: "Max lambda invocations shown per call site in a trace",
+					},
+					&cli.StringFlag{
+						Name:  "diagnostic-level",
+						Value: "3",
+						Usage: "Lowest level of diagnostics to report: 1 (note), 2 (warning) or 3 (error)",
+					},
+					&cli.IntFlag{
+						Name:  "diagnostic-limit",
+						Value: diag.DefaultLimit,
+						Usage: "Most diagnostics to report, 0 for no limit",
+					},
+					&cli.StringFlag{
+						Name:  "fail-on",
+						Usage: "Abort on the first diagnostic at or above this level: 1 (note), 2 (warning) or 3 (error)",
 					},
 					&cli.StringSliceFlag{
 						Name:    "exec",

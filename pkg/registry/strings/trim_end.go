@@ -1,10 +1,10 @@
 package strings
 
 import (
-	"fmt"
 	"strings"
 
 	"nodora.org/nodora/pkg/core"
+	"nodora.org/nodora/pkg/diag"
 	"nodora.org/nodora/pkg/types"
 )
 
@@ -40,11 +40,11 @@ func trimEndImpl(args []core.Value) (core.Value, error) {
 	}
 	strVal, ok := str.AsString()
 	if !ok {
-		return core.U(), fmt.Errorf("expected string for 'str' argument, got %v", str.Type())
+		return core.U(), diag.Note("expected string for 'str' argument, got %v", str.Type())
 	}
 	cutsetVal, ok := cutset.AsString()
 	if !ok {
-		return core.U(), fmt.Errorf("expected string for 'cutset' argument, got %v", cutset.Type())
+		return core.U(), diag.Note("expected string for 'cutset' argument, got %v", cutset.Type())
 	}
 	return core.V(strings.TrimRight(strVal, cutsetVal)), nil
 }

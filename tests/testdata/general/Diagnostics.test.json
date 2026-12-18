@@ -1,0 +1,61 @@
+[
+  {
+    "name": "an error leaves the other outputs",
+    "input": { "s": "abc", "x": 3, "user": { "name": "Ana" }, "y": 1 },
+    "err": "conv::atoi: cannot parse",
+    "expected": { "outputs": { "doubled": 6, "name": "Ana", "ratio": 3 } }
+  },
+  {
+    "name": "the same error listed as a diagnostic",
+    "input": { "s": "abc" },
+    "expected": {
+      "outputs": {},
+      "diagnostics": [
+        {
+          "level": "error",
+          "origin": "conv::atoi",
+          "message": "cannot parse \"abc\""
+        }
+      ]
+    }
+  },
+  {
+    "name": "type mismatches leave the other outputs",
+    "input": { "s": "1", "x": "a", "user": null },
+    "expected": { "outputs": { "n": 1 } }
+  },
+  {
+    "name": "type mismatches are notes",
+    "input": { "s": "1", "x": "a", "user": null, "y": 2 },
+    "expected": {
+      "outputs": { "n": 1 },
+      "diagnostics": [
+        {
+          "level": "note",
+          "origin": "mul",
+          "message": "operator '*' cannot be applied to string \"a\" and number 2"
+        },
+        {
+          "level": "note",
+          "origin": "user.name",
+          "message": "cannot access field \"name\" of null"
+        },
+        { "level": "note", "origin": "div" }
+      ]
+    }
+  },
+  {
+    "name": "division by zero is a warning",
+    "input": { "s": "1", "x": 1, "y": 0 },
+    "expected": {
+      "outputs": { "n": 1, "doubled": 2 },
+      "diagnostics": [
+        {
+          "level": "warning",
+          "origin": "div",
+          "message": "division of 1 by zero"
+        }
+      ]
+    }
+  }
+]

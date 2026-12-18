@@ -12,7 +12,9 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"nodora.org/nodora/pkg/compiler"
 	"nodora.org/nodora/pkg/core"
+	"nodora.org/nodora/pkg/diag"
 	"nodora.org/nodora/pkg/evaluator"
+	"nodora.org/nodora/pkg/host"
 	"nodora.org/nodora/pkg/nir"
 	"nodora.org/nodora/pkg/registry"
 	_ "nodora.org/nodora/pkg/registry/all"
@@ -67,8 +69,8 @@ func expectError(t *testing.T, err error, want string) {
 func hostRegistry(t *testing.T, fn func([]core.Value) (core.Value, error)) *registry.Registry {
 	t.Helper()
 	r := registry.New()
-	spec := registry.FuncSpec{Namespace: "host", Name: "f", ReturnType: "any"}
-	if err := r.RegisterSpec(spec, fn); err != nil {
+	spec := host.FuncSpec{Namespace: "host", Name: "f", ReturnType: "any"}
+	if err := host.Register(r, spec, fn); err != nil {
 		t.Fatal(err)
 	}
 	return r
@@ -108,6 +110,7 @@ func TestEvaluateRuleErrors(t *testing.T) {
 		rule Works { out x = input.x }
 	`, r))
 	ev.Registry = r
+	ev.Diagnostics = diag.Policy{FailOn: diag.LevelError}
 	ev.OnSignal("S", func([]any) error {
 		t.Error("listeners must not be called when a rule fails")
 		return nil
@@ -117,9 +120,102 @@ func TestEvaluateRuleErrors(t *testing.T) {
 	if result != nil {
 		t.Errorf("got result %v, want none", result)
 	}
+	var abort *diag.AbortError
+	if !errors.As(err, &abort) || abort.Diagnostic.Origin != "host::f" {
+		t.Errorf("got error %v, want a *diag.AbortError from host::f", err)
+	}
 
 	// a failure does not affect later evaluations
 	expectEqual(t, evaluate(t, ev, "Works", map[string]any{"x": 1}).Outputs, map[string]any{"x": 1.0})
+}
+
+func TestDiagnostics(t *testing.T) {
+	r := hostRegistry(t, func([]core.Value) (core.Value, error) { return core.U(), errors.New("boom") })
+	ev := evaluator.NewEvaluator(compile(t, `
+		signal S()
+		rule R {
+			emit S()
+			out failed = host::f()
+			out ok = input.x + 1
+			out mismatch = input.s * 2
+			out ratio = input.x / input.zero
+			out field = input.s.name
+		}
+	`, r))
+	ev.Registry = r
+	emitted := 0
+	ev.OnSignal("S", func([]any) error { emitted++; return nil })
+
+	input := map[string]any{"x": 1, "s": "a", "zero": 0}
+
+	// by default only errors are recorded, and evaluation goes on
+	result := evaluate(t, ev, "R", input)
+	expectEqual(t, result.Outputs, map[string]any{"ok": 2.0})
+	if emitted != 1 {
+		t.Errorf("signal emitted %d times, want 1", emitted)
+	}
+	if len(result.Diagnostics) != 1 {
+		t.Fatalf("got diagnostics %v, want one", result.Diagnostics)
+	}
+	d := result.Diagnostics[0]
+	if d.Level != diag.LevelError || d.Message != "boom" || d.Origin != "host::f" {
+		t.Errorf("got diagnostic %+v", d)
+	}
+
+	// lower levels are recorded on request, in evaluation order
+	ev.Diagnostics = diag.Policy{MinLevel: diag.LevelNote}
+	result = evaluate(t, ev, "R", input)
+	var got []string
+	for _, d := range result.Diagnostics {
+		got = append(got, d.Level.String()+" "+d.Origin)
+	}
+	expectEqual(t, got, []string{"error host::f", "note mul", "warning div", "note s.name"})
+
+	// aborting on a level stops at the first diagnostic at or above it,
+	// the host error here
+	ev.Diagnostics = diag.Policy{FailOn: diag.LevelWarning}
+	in, _ := core.NewValueMap(input)
+	_, err := ev.EvaluateRule("R", in)
+	expectError(t, err, "host::f: boom")
+
+	ev = newEvaluator(t, `rule R { out ratio = input.x / input.zero }`)
+	ev.Diagnostics = diag.Policy{FailOn: diag.LevelWarning}
+	in, _ = core.NewValueMap(map[string]any{"x": 1, "zero": 0})
+	_, err = ev.EvaluateRule("R", in)
+	expectError(t, err, "division of 1 by zero")
+}
+
+func TestDiagnosticsInLambda(t *testing.T) {
+	ev := newEvaluator(t, `rule R { out xs = arrays::map(input.xs, |x| int(x)) }`)
+	result := evaluate(t, ev, "R", map[string]any{"xs": []any{"1", "nope"}})
+	expectEqual(t, result.Outputs, map[string]any{})
+	if len(result.Diagnostics) != 1 || result.Diagnostics[0].Origin != "int" {
+		t.Errorf("got diagnostics %v, want one from int", result.Diagnostics)
+	}
+
+	// an abort inside a lambda is not reported as a failure of the outer call
+	ev.Diagnostics = diag.Policy{FailOn: diag.LevelError}
+	in, _ := core.NewValueMap(map[string]any{"xs": []any{"nope"}})
+	_, err := ev.EvaluateRule("R", in)
+	var abort *diag.AbortError
+	if !errors.As(err, &abort) || abort.Diagnostic.Origin != "int" {
+		t.Errorf("got error %v, want a *diag.AbortError from int", err)
+	}
+}
+
+func TestDiagnosticsCap(t *testing.T) {
+	elems := strings.TrimSuffix(strings.Repeat("int(input.s), ", diag.DefaultLimit+5), ", ")
+	ev := newEvaluator(t, "rule R { out xs = ["+elems+"] }")
+	result := evaluate(t, ev, "R", map[string]any{"s": "nope"})
+	if len(result.Diagnostics) != diag.DefaultLimit || result.DroppedDiagnostics != 5 {
+		t.Errorf("got %d diagnostics, %d dropped", len(result.Diagnostics), result.DroppedDiagnostics)
+	}
+
+	ev.Diagnostics = diag.Policy{Limit: -1}
+	result = evaluate(t, ev, "R", map[string]any{"s": "nope"})
+	if len(result.Diagnostics) != diag.DefaultLimit+5 || result.DroppedDiagnostics != 0 {
+		t.Errorf("no limit: got %d diagnostics, %d dropped", len(result.Diagnostics), result.DroppedDiagnostics)
+	}
 }
 
 func TestInputSchema(t *testing.T) {
@@ -425,6 +521,7 @@ func TestTraceOfFailure(t *testing.T) {
 	ev := evaluator.NewEvaluator(compile(t, `rule R { out x = host::f() }`, r))
 	ev.Registry = r
 	ev.Trace = true
+	ev.Diagnostics = diag.Policy{FailOn: diag.LevelError}
 
 	result, err := ev.EvaluateRule("R", core.ValueMap{})
 	expectError(t, err, "host::f: boom")

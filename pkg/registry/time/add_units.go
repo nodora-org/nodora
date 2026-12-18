@@ -1,9 +1,8 @@
 package time
 
 import (
-	"fmt"
-
 	"nodora.org/nodora/pkg/core"
+	"nodora.org/nodora/pkg/diag"
 	"nodora.org/nodora/pkg/types"
 )
 
@@ -29,7 +28,7 @@ func addUnitsImpl(args []core.Value) (core.Value, error) {
 	}
 	ms, ok := ts.AsFloat()
 	if !ok {
-		return core.U(), fmt.Errorf("expected number for 'ts' argument, got %v", ts.Type())
+		return core.U(), diag.Note("expected number for 'ts' argument, got %v", ts.Type())
 	}
 
 	nArg := args[1]
@@ -38,21 +37,21 @@ func addUnitsImpl(args []core.Value) (core.Value, error) {
 	}
 	n, ok := nArg.AsFloat()
 	if !ok {
-		return core.U(), fmt.Errorf("expected number for 'n' argument, got %v", nArg.Type())
+		return core.U(), diag.Note("expected number for 'n' argument, got %v", nArg.Type())
 	}
 
 	unit := "ms"
 	if len(args) > 2 && !args[2].IsUndefined() {
 		u, ok := args[2].AsString()
 		if !ok {
-			return core.U(), fmt.Errorf("expected string for 'unit' argument, got %v", args[2].Type())
+			return core.U(), diag.Note("expected string for 'unit' argument, got %v", args[2].Type())
 		}
 		unit = u
 	}
 
 	d, err := unitToDuration(unit)
 	if err != nil {
-		return core.U(), err
+		return core.U(), diag.Fail("%w", err)
 	}
 
 	return core.V(ms + n*float64(d.Milliseconds())), nil

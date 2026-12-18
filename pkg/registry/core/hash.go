@@ -1,9 +1,8 @@
 package core
 
 import (
-	"fmt"
-
 	"nodora.org/nodora/pkg/core"
+	"nodora.org/nodora/pkg/diag"
 	"nodora.org/nodora/pkg/types"
 )
 
@@ -36,7 +35,7 @@ func hashImpl(args []core.Value) (core.Value, error) {
 	if len(args) > 1 && !args[1].IsUndefined() {
 		seedVal, ok := args[1].AsFloat()
 		if !ok {
-			return core.U(), fmt.Errorf("seed must be a number")
+			return core.U(), diag.Note("expected number for 'seed' argument, got %v", args[1].Type())
 		}
 		seed = uint32(seedVal)
 	}
@@ -44,7 +43,8 @@ func hashImpl(args []core.Value) (core.Value, error) {
 	value := args[0]
 	data, err := value.ToCanonicalBytes()
 	if err != nil {
-		return core.U(), err
+		// only lambdas cannot be encoded
+		return core.U(), diag.Note("cannot hash: %w", err)
 	}
 	hash := xxhash32(data, seed)
 	return core.Num(float64(hash)), nil

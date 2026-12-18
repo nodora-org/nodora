@@ -43,6 +43,6 @@
     "input": {
       "data": true
     },
-    "err": true
+    "expected": { "outputs": {}, "diagnostics": [{ "level": "note" }] }
   }
 ]

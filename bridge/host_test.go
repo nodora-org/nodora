@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"nodora.org/nodora/pkg/core"
+	"nodora.org/nodora/pkg/diag"
 )
 
 // Test files cannot use cgo, so the exported functions are exercised by a C
@@ -74,5 +75,30 @@ func TestDecodeHostResult(t *testing.T) {
 	}
 	if _, err := decodeHostResult([]byte(`{"error": ""}`)); err == nil {
 		t.Error("an empty error must still be an error")
+	}
+
+	for reply, want := range map[string]struct {
+		level diag.Level
+		halt  bool
+	}{
+		`{"error": "boom"}`:                    {level: diag.LevelError},
+		`{"error": "odd", "level": "note"}`:    {level: diag.LevelNote},
+		`{"error": "odd", "level": "warning"}`: {level: diag.LevelWarning},
+		`{"error": "boom", "level": "error"}`:  {level: diag.LevelError},
+		`{"halt": "stop"}`:                     {halt: true},
+		`{"halt": "stop", "error": "ignored"}`: {halt: true},
+		`{"error": "odd", "level": "loud"}`:    {halt: true}, // malformed
+		`{"level": "note"}`:                    {halt: true}, // malformed
+		`nope`:                                 {halt: true},
+	} {
+		_, err := decodeHostResult([]byte(reply))
+		switch {
+		case err == nil:
+			t.Errorf("%s: got no error", reply)
+		case diag.IsHalt(err) != want.halt:
+			t.Errorf("%s: got %v, want halt %v", reply, err, want.halt)
+		case !want.halt && diag.LevelOf(err) != want.level:
+			t.Errorf("%s: got level %v, want %v", reply, diag.LevelOf(err), want.level)
+		}
 	}
 }

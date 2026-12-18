@@ -26,7 +26,12 @@
       "a": null,
       "c": [1, 2, 3]
     },
-    "err": true
+    "expected": {
+      "outputs": { "a": null, "b": { "c": [1, 2, 3] } },
+      "diagnostics": [
+        { "level": "note", "message": "array index must be an integer, got null" }
+      ]
+    }
   },
   {
     "strict": true,

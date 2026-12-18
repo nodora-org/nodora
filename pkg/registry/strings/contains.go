@@ -1,10 +1,10 @@
 package strings
 
 import (
-	"fmt"
 	"strings"
 
 	"nodora.org/nodora/pkg/core"
+	"nodora.org/nodora/pkg/diag"
 	"nodora.org/nodora/pkg/types"
 )
 
@@ -40,11 +40,11 @@ func containsImpl(args []core.Value) (core.Value, error) {
 	}
 	strVal, ok := str.AsString()
 	if !ok {
-		return core.U(), fmt.Errorf("expected string for 'str' argument, got %v", str.Type())
+		return core.U(), diag.Note("expected string for 'str' argument, got %v", str.Type())
 	}
 	substrVal, ok := substr.AsString()
 	if !ok {
-		return core.U(), fmt.Errorf("expected string for 'substr' argument, got %v", substr.Type())
+		return core.U(), diag.Note("expected string for 'substr' argument, got %v", substr.Type())
 	}
 	return core.V(strings.Contains(strVal, substrVal)), nil
 }

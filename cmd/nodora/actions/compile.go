@@ -2,7 +2,6 @@ package actions
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -37,7 +36,7 @@ func Compile(ctx context.Context, cmd *cli.Command) error {
 		return fmt.Errorf("%v", formatCompileError(filePath, err))
 	}
 
-	rulesetEncoded, err := json.Marshal(ruleset)
+	rulesetEncoded, err := marshalJSON(ruleset)
 	if err != nil {
 		return fmt.Errorf("json encoding failed: %v", err)
 	}

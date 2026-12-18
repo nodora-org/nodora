@@ -2,9 +2,9 @@ package core
 
 import (
 	"cmp"
-	"fmt"
 
 	"nodora.org/nodora/pkg/core"
+	"nodora.org/nodora/pkg/diag"
 	"nodora.org/nodora/pkg/types"
 )
 
@@ -35,7 +35,7 @@ func maxImpl(args []core.Value) (core.Value, error) {
 
 	arr, ok := value.AsArray()
 	if !ok {
-		return core.U(), fmt.Errorf(
+		return core.U(), diag.Note(
 			"expected %v for 'value' argument, got %v",
 			types.NewUnionType(types.NewArrayType(types.NumberType), types.NewArrayType(types.StringType)),
 			value.Type(),

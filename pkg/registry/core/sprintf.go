@@ -5,6 +5,7 @@ import (
 	"math"
 
 	"nodora.org/nodora/pkg/core"
+	"nodora.org/nodora/pkg/diag"
 	"nodora.org/nodora/pkg/types"
 )
 
@@ -26,7 +27,7 @@ func sprintfImpl(args []core.Value) (core.Value, error) {
 	fmt_ := args[0]
 	fmtVal, ok := fmt_.AsString()
 	if !ok {
-		return core.U(), fmt.Errorf(
+		return core.U(), diag.Note(
 			"expected string for 'fmt' argument, got %v",
 			fmt_.Type(),
 		)
@@ -40,7 +41,7 @@ func sprintfImpl(args []core.Value) (core.Value, error) {
 		}
 		arrVal, ok = args.AsArray()
 		if !ok {
-			return core.U(), fmt.Errorf(
+			return core.U(), diag.Note(
 				"expected %v for 'args' argument, got %v",
 				types.NewArrayType(types.AnyType),
 				args.Type(),

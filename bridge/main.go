@@ -15,6 +15,7 @@ import (
 
 	"nodora.org/nodora/pkg/compiler"
 	"nodora.org/nodora/pkg/core"
+	"nodora.org/nodora/pkg/diag"
 	"nodora.org/nodora/pkg/evaluator"
 	"nodora.org/nodora/pkg/nir"
 	"nodora.org/nodora/pkg/registry"
@@ -172,14 +173,34 @@ func NodoraEngineCompileWithSchemas(engineID C.longlong, src *C.char, schemasJSO
 
 //export NodoraEngineNewEvaluator
 func NodoraEngineNewEvaluator(engineID C.longlong, rulesetJSON *C.char) *C.char {
+	return newEvaluator(engineID, C.GoString(rulesetJSON), "")
+}
+
+//export NodoraEngineNewEvaluatorWithOptions
+func NodoraEngineNewEvaluatorWithOptions(engineID C.longlong, rulesetJSON *C.char, optionsJSON *C.char) *C.char {
+	var opts string
+	if optionsJSON != nil {
+		opts = C.GoString(optionsJSON)
+	}
+	return newEvaluator(engineID, C.GoString(rulesetJSON), opts)
+}
+
+func newEvaluator(engineID C.longlong, rulesetJSON, optionsJSON string) *C.char {
 	e, found := getEngine(engineID)
 	if !found {
 		return failMsg(engineNotFound)
 	}
 
-	ev, err := e.newEvaluator(C.GoString(rulesetJSON))
+	ev, err := e.newEvaluator(rulesetJSON)
 	if err != nil {
 		return fail(err)
+	}
+	if optionsJSON != "" {
+		var opts evaluator.Options
+		if err := json.Unmarshal([]byte(optionsJSON), &opts); err != nil {
+			return failMsg("invalid evaluator options: " + err.Error())
+		}
+		ev.SetOptions(opts)
 	}
 
 	mu.Lock()
@@ -213,6 +234,10 @@ func NodoraEvaluate(id C.longlong, ruleName *C.char, inputJSON *C.char) *C.char 
 
 	result, err := ev.EvaluateRule(C.GoString(ruleName), input)
 	if err != nil {
+		var diagErr *diag.AbortError
+		if errors.As(err, &diagErr) {
+			return envelope(map[string]any{"error": err.Error(), "diagnostic": diagErr.Diagnostic})
+		}
 		return fail(err)
 	}
 	return ok(result)

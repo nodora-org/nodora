@@ -1,10 +1,10 @@
 package objects
 
 import (
-	"fmt"
 	"maps"
 
 	"nodora.org/nodora/pkg/core"
+	"nodora.org/nodora/pkg/diag"
 	"nodora.org/nodora/pkg/types"
 )
 
@@ -30,7 +30,7 @@ func unionImpl(args []core.Value) (core.Value, error) {
 
 	obj1Val, ok := obj1.AsObject()
 	if !ok {
-		return core.U(), fmt.Errorf("expected object for 'obj1' argument, got %v", obj1.Type())
+		return core.U(), diag.Note("expected object for 'obj1' argument, got %v", obj1.Type())
 	}
 
 	obj2 := args[1]
@@ -40,7 +40,7 @@ func unionImpl(args []core.Value) (core.Value, error) {
 
 	obj2Val, ok := obj2.AsObject()
 	if !ok {
-		return core.U(), fmt.Errorf("expected object for 'obj2' argument, got %v", obj2.Type())
+		return core.U(), diag.Note("expected object for 'obj2' argument, got %v", obj2.Type())
 	}
 
 	result := maps.Clone(obj1Val)

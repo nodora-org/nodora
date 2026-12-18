@@ -2,6 +2,7 @@ package passes
 
 import (
 	"nodora.org/nodora/pkg/core"
+	"nodora.org/nodora/pkg/diag"
 	"nodora.org/nodora/pkg/nir"
 	"nodora.org/nodora/pkg/registry"
 )
@@ -58,6 +59,7 @@ func (cf *ConstantFolding) foldOp(op *nir.Op) (bool, error) {
 	evalCtx := nir.EvaluationContext{
 		Slots: make([]core.Value, *op.Out+1),
 		Funcs: cf.funcs,
+		Diag:  diag.Sink{Policy: diag.Policy{FailOn: diag.LevelError}},
 	}
 	if err := op.Execute(&evalCtx); err != nil {
 		return false, err

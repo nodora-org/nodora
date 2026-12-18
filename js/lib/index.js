@@ -46,9 +46,9 @@ class Evaluator {
       input,
     );
     if (result.error) {
-      throw typeof result.error === "string"
-        ? new Error(result.error)
-        : new ValidationError(result.error);
+      if (typeof result.error === "string") throw new Error(result.error);
+      if (result.error.diagnostic) throw new EvaluationError(result.error);
+      throw new ValidationError(result.error);
     }
     return result;
   }
@@ -96,6 +96,53 @@ class ValidationError extends Error {
   }
 }
 
+const LEVELS = ["note", "warning", "error"];
+
+class DiagnosticError extends Error {
+  constructor(level, message) {
+    if (!LEVELS.includes(level)) {
+      throw new TypeError(
+        `unknown diagnostic level "${level}" (expected note, warning or error)`,
+      );
+    }
+    super(message);
+    this.name = "DiagnosticError";
+    this.level = level;
+  }
+}
+
+class HaltError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "HaltError";
+  }
+}
+
+function reply(fn, args) {
+  let data;
+  try {
+    data = fn(...args);
+  } catch (error) {
+    if (error instanceof HaltError) return { halt: error.message };
+    if (error instanceof DiagnosticError) {
+      return { error: error.message, level: error.level };
+    }
+    return { error: error instanceof Error ? error.message : String(error) };
+  }
+  if (typeof data?.then === "function") {
+    return { halt: "async functions are not supported" };
+  }
+  return { data };
+}
+
+class EvaluationError extends Error {
+  constructor({ message, diagnostic }) {
+    super(message);
+    this.name = "EvaluationError";
+    this.diagnostic = diagnostic;
+  }
+}
+
 class Engine {
   constructor(engineId) {
     this.engineId = engineId;
@@ -133,7 +180,11 @@ class Engine {
     namespace = typeof namespace === "string" ? namespace : "";
     const spec = { name, namespace, args, returnType };
 
-    const result = globalThis.__nodoraRegisterFunction(this.engineId, spec, fn);
+    const result = globalThis.__nodoraRegisterFunction(
+      this.engineId,
+      spec,
+      (...values) => reply(fn, values),
+    );
     if (result && result.error) throw new Error(result.error);
     return this;
   }
@@ -151,13 +202,14 @@ class Engine {
     return result;
   }
 
-  createEvaluator(ruleset) {
+  createEvaluator(ruleset, options = {}) {
     const rulesetJSON =
       typeof ruleset === "string" ? ruleset : JSON.stringify(ruleset);
 
     const result = globalThis.__nodoraCreateEvaluator(
       this.engineId,
       rulesetJSON,
+      options,
     );
     if (result.error) throw new Error(result.error);
 
@@ -174,4 +226,12 @@ async function createEngine() {
   return new Engine(globalThis.__nodoraCreateEngine());
 }
 
-export { CompileError, ValidationError, createEngine, Evaluator };
+export {
+  CompileError,
+  DiagnosticError,
+  EvaluationError,
+  HaltError,
+  ValidationError,
+  createEngine,
+  Evaluator,
+};

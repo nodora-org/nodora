@@ -4,9 +4,9 @@ import (
 	"crypto/hmac"
 	_sha256 "crypto/sha256"
 	"encoding/hex"
-	"fmt"
 
 	"nodora.org/nodora/pkg/core"
+	"nodora.org/nodora/pkg/diag"
 	"nodora.org/nodora/pkg/types"
 )
 
@@ -32,16 +32,16 @@ func hmacSha256Impl(args []core.Value) (core.Value, error) {
 	}
 	key, ok := keyv.AsString()
 	if !ok {
-		return core.U(), fmt.Errorf("expected string for 'key' argument, got %v", keyv.Type())
+		return core.U(), diag.Note("expected string for 'key' argument, got %v", keyv.Type())
 	}
 	msg, ok := msgv.AsString()
 	if !ok {
-		return core.U(), fmt.Errorf("expected string for 'msg' argument, got %v", msgv.Type())
+		return core.U(), diag.Note("expected string for 'msg' argument, got %v", msgv.Type())
 	}
 	mac := hmac.New(_sha256.New, []byte(key))
 	_, err := mac.Write([]byte(msg))
 	if err != nil {
-		return core.U(), err
+		return core.U(), diag.Fail("%w", err)
 	}
 
 	return core.V(hex.EncodeToString(mac.Sum(nil))), nil

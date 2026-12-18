@@ -23,12 +23,12 @@ import "C"
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"unsafe"
 
 	"nodora.org/nodora/pkg/core"
-	"nodora.org/nodora/pkg/registry"
+	"nodora.org/nodora/pkg/diag"
+	"nodora.org/nodora/pkg/host"
 )
 
 // NodoraAlloc allocates the buffer a host function returns its result in.
@@ -42,7 +42,7 @@ func NodoraAlloc(size C.longlong) unsafe.Pointer {
 }
 
 // NodoraEngineRegisterFunction registers a host function, described by a JSON
-// registry.FuncSpec, in an engine. fnID is passed back to cb, so that one cb can
+// host.FuncSpec, in an engine. fnID is passed back to cb, so that one cb can
 // serve many functions. cb must stay valid until the engine and all of its
 // evaluators are destroyed, and their evaluations have finished.
 //
@@ -56,12 +56,12 @@ func NodoraEngineRegisterFunction(engineID C.longlong, specJSON *C.char, fnID C.
 		return failMsg("callback is required")
 	}
 
-	var spec registry.FuncSpec
+	var spec host.FuncSpec
 	if err := json.Unmarshal([]byte(C.GoString(specJSON)), &spec); err != nil {
 		return failMsg("failed to parse function spec: " + err.Error())
 	}
 
-	err := e.registry.RegisterSpec(spec, func(args []core.Value) (core.Value, error) {
+	err := host.Register(e.registry, spec, func(args []core.Value) (core.Value, error) {
 		argsJSON, err := encodeHostArgs(args)
 		if err != nil {
 			return core.U(), err
@@ -72,7 +72,7 @@ func NodoraEngineRegisterFunction(engineID C.longlong, specJSON *C.char, fnID C.
 
 		out := C.nodoraCallHost(cb, fnID, in)
 		if out == nil {
-			return core.U(), errors.New("host function returned a null response")
+			return core.U(), diag.Haltf("host function returned a null response")
 		}
 		defer C.free(unsafe.Pointer(out))
 
@@ -92,7 +92,8 @@ func encodeHostArgs(args []core.Value) ([]byte, error) {
 	raw := make([]any, len(args))
 	for i := range args {
 		if containsLambda(args[i]) {
-			return nil, fmt.Errorf("argument %d: lambdas cannot be passed to host functions", i+1)
+			// the ruleset was compiled against a spec that allows it: a fault
+			return nil, diag.Haltf("argument %d: lambdas cannot be passed to host functions", i+1)
 		}
 		raw[i] = args[i].ToRaw()
 	}
@@ -104,16 +105,17 @@ func encodeHostArgs(args []core.Value) ([]byte, error) {
 	return b, nil
 }
 
+// Decodes a host function's reply; see host.Error for the protocol.
 func decodeHostResult(b []byte) (core.Value, error) {
 	var res struct {
-		Data  json.RawMessage `json:"data"`
-		Error *string         `json:"error"`
+		Data json.RawMessage `json:"data"`
+		host.Error
 	}
 	if err := json.Unmarshal(b, &res); err != nil {
-		return core.U(), fmt.Errorf("malformed host function response: %w", err)
+		return core.U(), diag.Haltf("malformed host function response: %w", err)
 	}
-	if res.Error != nil {
-		return core.U(), errors.New(*res.Error)
+	if err := res.Err(); err != nil {
+		return core.U(), err
 	}
 	if res.Data == nil {
 		return core.U(), nil
@@ -121,7 +123,7 @@ func decodeHostResult(b []byte) (core.Value, error) {
 
 	var val core.Value
 	if err := json.Unmarshal(res.Data, &val); err != nil {
-		return core.U(), fmt.Errorf("malformed host function response: %w", err)
+		return core.U(), diag.Haltf("malformed host function response: %w", err)
 	}
 	return val, nil
 }

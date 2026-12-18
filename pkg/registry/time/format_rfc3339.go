@@ -1,10 +1,10 @@
 package time
 
 import (
-	"fmt"
 	gotime "time"
 
 	"nodora.org/nodora/pkg/core"
+	"nodora.org/nodora/pkg/diag"
 	"nodora.org/nodora/pkg/types"
 )
 
@@ -28,7 +28,7 @@ func formatRFC3339Impl(args []core.Value) (core.Value, error) {
 	}
 	ms, ok := v.AsFloat()
 	if !ok {
-		return core.U(), fmt.Errorf("expected number for 'ts' argument, got %v", v.Type())
+		return core.U(), diag.Note("expected number for 'ts' argument, got %v", v.Type())
 	}
 
 	t := gotime.UnixMilli(core.ToInt64(ms)).UTC()

@@ -23,7 +23,7 @@
     "input": {
       "version": 1
     },
-    "err": true
+    "expected": { "outputs": {}, "diagnostics": [{ "level": "note" }] }
   },
   {
     "strict": true,

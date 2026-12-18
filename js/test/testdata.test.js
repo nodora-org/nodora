@@ -46,7 +46,7 @@ function getTestFiles() {
 // mirrors pkg/tester in strict mode, which tests/e2e_test.go uses, so both
 // runners agree on every fixture
 const CASE_KEYS = ["name", "rule", "input", "expected", "err", "strict"];
-const EXPECTED_KEYS = ["outputs", "emitted_signals"];
+const EXPECTED_KEYS = ["outputs", "emitted_signals", "diagnostics", "dropped_diagnostics"];
 const FLOAT_EPSILON = 1e-9;
 
 function checkKeys(obj, allowed, where) {
@@ -77,6 +77,19 @@ function deepEqual(a, b) {
     return ka.length === kb.length && ka.every((k) => k in b && deepEqual(a[k], b[k]));
   }
   return a === b;
+}
+
+// the message an aborted evaluation would have, as pkg/diag Error formats it
+function diagnosticError(d) {
+  return d.origin ? `${d.origin}: ${d.message}` : d.message;
+}
+
+function matchesDiagnostic(want, d) {
+  return (
+    (want.level === undefined || want.level === d.level) &&
+    d.message.includes(want.message ?? "") &&
+    (want.origin === undefined || want.origin === d.origin)
+  );
 }
 
 function expectEqual(actual, expected) {
@@ -119,20 +132,52 @@ for (const { testName, rulePath, testPath } of testFiles) {
           throw new Error(`${label}: "err" must be a boolean or a string`);
         }
 
-        const evaluator = engine.createEvaluator(ruleset);
+        const evaluator = engine.createEvaluator(ruleset, {
+          // every diagnostic, so that any of them can be expected
+          diagnostics: { minLevel: "note", limit: -1 },
+        });
         try {
           const run = evaluator.evaluateAsync(ruleName, tc.input ?? {});
+          const wantErr = tc.err === true || typeof tc.err === "string";
 
-          if (tc.err === true) {
-            await expect(run).rejects.toThrow();
+          let result;
+          try {
+            result = await run;
+          } catch (error) {
+            // an evaluation that aborts has no outputs to check
+            if (!wantErr) throw error;
+            if (typeof tc.err === "string") expect(error.message).toContain(tc.err);
             return;
           }
-          if (typeof tc.err === "string") {
-            await expect(run).rejects.toThrow(tc.err);
-            return;
-          }
 
-          const result = await run;
+          // "err" also matches an error diagnostic, as pkg/tester does
+          const diagnostics = result.diagnostics ?? [];
+          const consumed = diagnostics.map(() => false);
+          if (wantErr) {
+            const substr = typeof tc.err === "string" ? tc.err : "";
+            const i = diagnostics.findIndex(
+              (d) => d.level === "error" && diagnosticError(d).includes(substr),
+            );
+            if (i < 0) {
+              throw new Error(`${label}: expected an evaluation error containing "${substr}", got ${JSON.stringify(diagnostics)}`);
+            }
+            consumed[i] = true;
+          }
+          for (const want of tc.expected?.diagnostics ?? []) {
+            const i = diagnostics.findIndex((d, j) => !consumed[j] && matchesDiagnostic(want, d));
+            if (i < 0) {
+              throw new Error(`${label}: diagnostic not reported:\n  expected: ${JSON.stringify(want)}\n  actual:   ${JSON.stringify(diagnostics)}`);
+            }
+            consumed[i] = true;
+          }
+          diagnostics.forEach((d, i) => {
+            if (!consumed[i] && d.level === "error") {
+              throw new Error(`${label}: unexpected diagnostic ${JSON.stringify(d)}`);
+            }
+          });
+          expect(result.dropped_diagnostics ?? 0).toBe(tc.expected?.dropped_diagnostics ?? 0);
+          if (tc.expected === undefined && wantErr) return;
+
           const expectedOutputs = tc.expected?.outputs ?? {};
           const expectedSignals = tc.expected?.emitted_signals ?? [];
 

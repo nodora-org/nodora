@@ -37,6 +37,6 @@
       "x": "2",
       "y": 3
     },
-    "err": true
+    "expected": { "outputs": {}, "diagnostics": [{ "level": "note" }] }
   }
 ]

@@ -1,9 +1,8 @@
 package arrays
 
 import (
-	"fmt"
-
 	"nodora.org/nodora/pkg/core"
+	"nodora.org/nodora/pkg/diag"
 	"nodora.org/nodora/pkg/types"
 )
 
@@ -28,7 +27,7 @@ func flattenImpl(args []core.Value) (core.Value, error) {
 
 	arrVal, ok := arr.AsArray()
 	if !ok {
-		return core.U(), fmt.Errorf("expected %v for 'arr' argument, got %v",
+		return core.U(), diag.Note("expected %v for 'arr' argument, got %v",
 			types.NewArrayType(types.AnyType),
 			arr.Type(),
 		)

@@ -1,6 +1,11 @@
 import { expect, test } from "bun:test";
 
-const { createEngine } = require("../lib/index.js");
+const {
+  createEngine,
+  DiagnosticError,
+  EvaluationError,
+  HaltError,
+} = require("../lib/index.js");
 
 const number = (name) => ({ name, type: "number" });
 
@@ -50,7 +55,87 @@ test("function that throws", async () => {
   const engine = await engineWith(() => {
     throw new Error("boom");
   });
-  expect(() => run(engine, "rule R { out x = js::f() }")).toThrow(/boom/);
+  const ruleset = engine.compile("rule R { out x = js::f() out y = input.y }");
+
+  // reported as a diagnostic, and the other outputs are kept
+  const result = engine.createEvaluator(ruleset).evaluate("R", { y: 1 });
+  expect(result.outputs).toEqual({ y: 1 });
+  expect(result.diagnostics).toEqual([
+    {
+      level: "error",
+      message: expect.stringContaining("boom"),
+      origin: "js::f",
+    },
+  ]);
+
+  // or aborts evaluation, if the evaluator says so
+  const strict = engine.createEvaluator(ruleset, { diagnostics: { failOn: "error" } });
+  const error = thrownBy(() => strict.evaluate("R", { y: 1 }));
+  expect(error).toBeInstanceOf(EvaluationError);
+  expect(error.message).toMatch(/js::f: .*boom/);
+  expect(error.diagnostic).toMatchObject({ level: "error", origin: "js::f" });
+});
+
+test("function that throws with a level", async () => {
+  const thrown = { current: null };
+  const engine = await engineWith(() => {
+    throw thrown.current;
+  });
+  const ruleset = engine.compile("rule R { out x = js::f() out y = input.y }");
+  const evaluator = engine.createEvaluator(ruleset, { diagnostics: { minLevel: "note" } });
+  const evaluate = (error) => {
+    thrown.current = error;
+    return evaluator.evaluate("R", { y: 1 });
+  };
+
+  for (const level of ["note", "warning", "error"]) {
+    expect(evaluate(new DiagnosticError(level, "odd"))).toEqual({
+      outputs: { y: 1 },
+      emitted_signals: [],
+      diagnostics: [{ level, message: "odd", origin: "js::f" }],
+    });
+  }
+
+  // a halt stops evaluation whatever the evaluator's options
+  const error = thrownBy(() => evaluate(new HaltError("stop")));
+  expect(error).toBeInstanceOf(Error);
+  expect(error).not.toBeInstanceOf(EvaluationError);
+  expect(error.message).toBe("execution error at op[0]: js::f: stop");
+
+  expect(() => new DiagnosticError("loud", "x")).toThrow(/unknown diagnostic level/);
+});
+
+test("diagnostic options", async () => {
+  const engine = await createEngine();
+  const ruleset = engine.compile("rule R { out x = input.x * 2 }");
+
+  expect(engine.createEvaluator(ruleset).evaluate("R", { x: "a" })).toEqual({
+    outputs: {},
+    emitted_signals: [],
+  });
+  const notes = engine.createEvaluator(ruleset, { diagnostics: { minLevel: "note" } });
+  expect(notes.evaluate("R", { x: "a" }).diagnostics).toEqual([
+    {
+      level: "note",
+      message: "operator '*' cannot be applied to string \"a\" and number 2",
+      origin: "mul",
+    },
+  ]);
+  expect(() =>
+    engine.createEvaluator(ruleset, { diagnostics: { minLevel: "loud" } }),
+  ).toThrow(/unknown diagnostic level "loud"/);
+
+  const many = engine.compile(
+    "rule R { out xs = arrays::map(input.xs, |x| fallback(x.a, 0)) }",
+  );
+  const xs = Array(150).fill(null);
+  const count = (diagnostics) => {
+    const r = engine.createEvaluator(many, { diagnostics }).evaluate("R", { xs });
+    return [r.diagnostics.length, r.dropped_diagnostics ?? 0];
+  };
+  expect(count({ minLevel: "note" })).toEqual([100, 50]);
+  expect(count({ minLevel: "note", limit: 10 })).toEqual([10, 140]);
+  expect(count({ minLevel: "note", limit: -1 })).toEqual([150, 0]);
 });
 
 test("function that evaluates", async () => {
@@ -153,5 +238,13 @@ test("destroyed engine", async () => {
 
 test("exports", () => {
   const exported = Object.keys(require("../lib/index.js")).sort();
-  expect(exported).toEqual(["CompileError", "Evaluator", "ValidationError", "createEngine"]);
+  expect(exported).toEqual([
+    "CompileError",
+    "DiagnosticError",
+    "EvaluationError",
+    "Evaluator",
+    "HaltError",
+    "ValidationError",
+    "createEngine",
+  ]);
 });

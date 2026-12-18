@@ -1,9 +1,8 @@
 package core
 
 import (
-	"fmt"
-
 	"nodora.org/nodora/pkg/core"
+	"nodora.org/nodora/pkg/diag"
 	"nodora.org/nodora/pkg/types"
 )
 
@@ -30,7 +29,7 @@ func isEmptyImpl(args []core.Value) (core.Value, error) {
 	}
 	arr, ok := value.AsArray()
 	if !ok {
-		return core.U(), fmt.Errorf(
+		return core.U(), diag.Note(
 			"expected %s for 'arr' argument, got %v",
 			types.NewArrayType(types.AnyType),
 			value.Type(),

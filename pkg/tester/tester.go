@@ -16,31 +16,25 @@ import (
 
 	"nodora.org/nodora/pkg/compiler"
 	"nodora.org/nodora/pkg/core"
+	"nodora.org/nodora/pkg/diag"
 	"nodora.org/nodora/pkg/evaluator"
 	"nodora.org/nodora/pkg/nir"
 	"nodora.org/nodora/pkg/schema"
 )
 
 const RulesetExt = ".ruleset"
-
 const TestExt = ".test.json"
-
 const SchemaExt = ".schema"
 
 const floatEpsilon = 1e-9
 
 type testCase struct {
-	Name     string          `json:"name"`
-	Rule     string          `json:"rule"`
-	Input    core.ValueMap   `json:"input"`
-	Expected *expectation    `json:"expected"`
-	Err      json.RawMessage `json:"err"`
-	Strict   bool            `json:"strict"`
-}
-
-type expectation struct {
-	Outputs map[string]any      `json:"outputs"`
-	Signals []nir.EmittedSignal `json:"emitted_signals"`
+	Name     string                      `json:"name"`
+	Rule     string                      `json:"rule"`
+	Input    core.ValueMap               `json:"input"`
+	Expected *evaluator.EvaluationResult `json:"expected"`
+	Err      json.RawMessage             `json:"err"`
+	Strict   bool                        `json:"strict"`
 }
 
 type Suite struct {
@@ -298,33 +292,121 @@ func runCase(ev *evaluator.Evaluator, rules []string, c testCase, strict bool, c
 		input = core.ValueMap{}
 	}
 
+	// every diagnostic, so that any of them can be expected; recording them
+	// changes nothing else
+	ev.Diagnostics = diag.Policy{MinLevel: diag.LevelNote, Limit: -1}
 	result, evalErr := evaluate(ev, ruleName, input)
 
-	if wantErr {
+	// an evaluation that aborts has no outputs to check
+	if evalErr != nil {
 		switch {
-		case evalErr == nil:
-			failf("expected an evaluation error, got none")
+		case !wantErr:
+			failf("evaluation error: %v", evalErr)
 		case errSubstr != "" && !strings.Contains(evalErr.Error(), errSubstr):
 			failf("error mismatch:\n  expected to contain: %q\n  actual:              %q", errSubstr, evalErr.Error())
 		}
 		return
 	}
-	if evalErr != nil {
-		failf("evaluation error: %v", evalErr)
-		return
+
+	// "err" also matches an error diagnostic, as it would abort evaluation in strict mode
+	consumed := make([]bool, len(result.Diagnostics))
+	if wantErr {
+		var errs []string
+		matched := false
+		for i, d := range result.Diagnostics {
+			if d.Level < diag.LevelError {
+				continue
+			}
+			msg := (&diag.AbortError{Diagnostic: d}).Error()
+			if strings.Contains(msg, errSubstr) {
+				consumed[i], matched = true, true
+				break
+			}
+			errs = append(errs, msg)
+		}
+		switch {
+		case matched:
+		case len(errs) == 0:
+			failf("expected an evaluation error, got none")
+		default:
+			failf("error mismatch:\n  expected to contain: %q\n  actual:              %q", errSubstr, strings.Join(errs, "; "))
+		}
 	}
 
 	expected := c.Expected
 	if expected == nil {
-		expected = &expectation{}
+		if wantErr {
+			return
+		}
+		expected = &evaluator.EvaluationResult{}
 	}
-	if !strict && len(expected.Outputs) == 0 && len(expected.Signals) == 0 {
-		failf(`case has no expectations: set "expected.outputs", "expected.emitted_signals" or "err"`)
+
+	for _, want := range expected.Diagnostics {
+		found := false
+		for i, d := range result.Diagnostics {
+			if !consumed[i] && matchesDiagnostic(want, d) {
+				consumed[i], found = true, true
+				break
+			}
+		}
+		if !found {
+			failf("diagnostic not reported:\n  expected: %s\n  actual:   %s", renderDiagnostic(want), renderDiagnostics(result.Diagnostics))
+		}
+	}
+
+	// an error nobody expected fails the case, even though evaluation went on
+	for i, d := range result.Diagnostics {
+		if !consumed[i] && d.Level >= diag.LevelError {
+			failf("unexpected diagnostic: %s", renderDiagnostic(d))
+		}
+	}
+
+	if expected.DroppedDiagnostics != result.DroppedDiagnostics {
+		failf("dropped diagnostics: expected %d, got %d", expected.DroppedDiagnostics, result.DroppedDiagnostics)
+	}
+
+	if !strict && len(expected.Outputs) == 0 && len(expected.Signals) == 0 && len(expected.Diagnostics) == 0 {
+		failf(`case has no expectations: set "expected" or "err"`)
 		return
 	}
 
 	checkOutputs(expected.Outputs, result.Outputs, strict, failf)
 	checkSignals(expected.Signals, result.Signals, strict, failf)
+}
+
+// Reports whether got matches the expected diagnostic want. A field left empty
+// in want matches anything, and want's message is a substring of got's.
+func matchesDiagnostic(want, got diag.Diagnostic) bool {
+	if want.Level != 0 && want.Level != got.Level {
+		return false
+	}
+	if want.Origin != "" && want.Origin != got.Origin {
+		return false
+	}
+	return strings.Contains(got.Message, want.Message)
+}
+
+func renderDiagnostic(d diag.Diagnostic) string {
+	var fields []string
+	add := func(key, value string) {
+		if value != "" {
+			fields = append(fields, fmt.Sprintf("%q:%s", key, render(value)))
+		}
+	}
+	if d.Level != 0 {
+		add("level", d.Level.String())
+	}
+	add("message", d.Message)
+	add("origin", d.Origin)
+	return "{" + strings.Join(fields, ",") + "}"
+}
+
+func renderDiagnostics(ds []diag.Diagnostic) string {
+	parts := make([]string, len(ds))
+	for i, d := range ds {
+		parts[i] = renderDiagnostic(d)
+	}
+	return "[" + strings.Join(parts, ",") + "]"
 }
 
 func checkOutputs(want, got map[string]any, strict bool, failf func(string, ...any)) {

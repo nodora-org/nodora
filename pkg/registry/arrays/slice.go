@@ -1,9 +1,8 @@
 package arrays
 
 import (
-	"fmt"
-
 	"nodora.org/nodora/pkg/core"
+	"nodora.org/nodora/pkg/diag"
 	"nodora.org/nodora/pkg/types"
 )
 
@@ -31,7 +30,7 @@ func sliceImpl(args []core.Value) (core.Value, error) {
 
 	arrVal, ok := arr.AsArray()
 	if !ok {
-		return core.U(), fmt.Errorf("expected %v for 'arr' argument, got %v",
+		return core.U(), diag.Note("expected %v for 'arr' argument, got %v",
 			types.NewArrayType(types.AnyType),
 			arr.Type(),
 		)
@@ -40,7 +39,7 @@ func sliceImpl(args []core.Value) (core.Value, error) {
 	start := args[1]
 	startVal, ok := start.AsInt()
 	if !ok {
-		return core.U(), fmt.Errorf("expected number for 'start' argument, got %v",
+		return core.U(), diag.Note("expected number for 'start' argument, got %v",
 			start.Type(),
 		)
 	}
@@ -52,7 +51,7 @@ func sliceImpl(args []core.Value) (core.Value, error) {
 		stop := args[2]
 		stopVal, ok = stop.AsInt()
 		if !ok {
-			return core.U(), fmt.Errorf("expected number for 'stop' argument, got %v",
+			return core.U(), diag.Note("expected number for 'stop' argument, got %v",
 				stop.Type(),
 			)
 		}

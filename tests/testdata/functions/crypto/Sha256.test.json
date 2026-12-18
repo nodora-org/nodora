@@ -13,7 +13,7 @@
     "input": {
       "data": 123
     },
-    "err": true
+    "expected": { "outputs": {}, "diagnostics": [{ "level": "note" }] }
   },
   {
     "strict": true,

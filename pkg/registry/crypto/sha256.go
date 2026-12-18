@@ -3,9 +3,9 @@ package crypto
 import (
 	_sha256 "crypto/sha256"
 	"encoding/hex"
-	"fmt"
 
 	"nodora.org/nodora/pkg/core"
+	"nodora.org/nodora/pkg/diag"
 	"nodora.org/nodora/pkg/types"
 )
 
@@ -24,7 +24,7 @@ func sha256Impl(args []core.Value) (core.Value, error) {
 	str := args[0]
 	data, ok := str.AsString()
 	if !ok {
-		return core.U(), fmt.Errorf("expected string for 'str' argument, got %v", str.Type())
+		return core.U(), diag.Note("expected string for 'str' argument, got %v", str.Type())
 	}
 	hash := _sha256.Sum256([]byte(data))
 	return core.V(hex.EncodeToString(hash[:])), nil

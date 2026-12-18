@@ -1,0 +1,6 @@
+rule DiagnosticsRule {
+    out n = conv::atoi(input.s)
+    out doubled = input.x * 2
+    out name = input.user.name
+    out ratio = input.x / input.y
+}

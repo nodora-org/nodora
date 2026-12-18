@@ -2,9 +2,9 @@ package json
 
 import (
 	"encoding/json"
-	"fmt"
 
 	"nodora.org/nodora/pkg/core"
+	"nodora.org/nodora/pkg/diag"
 	"nodora.org/nodora/pkg/types"
 )
 
@@ -23,12 +23,12 @@ func unmarshalImpl(args []core.Value) (core.Value, error) {
 	str := args[0]
 	strVal, ok := str.AsString()
 	if !ok {
-		return core.U(), fmt.Errorf("expected string for 'str' argument, got %v", str.Type())
+		return core.U(), diag.Note("expected string for 'str' argument, got %v", str.Type())
 	}
 	var raw any
 	err := json.Unmarshal([]byte(strVal), &raw)
 	if err != nil {
-		return core.U(), err
+		return core.U(), diag.Fail("invalid JSON: %w", err)
 	}
 	return core.NormalizeValue(raw)
 }

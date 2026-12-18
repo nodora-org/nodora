@@ -23,6 +23,6 @@
     "input": {
       "n": "1"
     },
-    "err": true
+    "expected": { "outputs": {}, "diagnostics": [{ "level": "note" }] }
   }
 ]

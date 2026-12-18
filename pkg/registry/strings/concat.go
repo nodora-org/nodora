@@ -1,10 +1,10 @@
 package strings
 
 import (
-	"fmt"
 	"strings"
 
 	"nodora.org/nodora/pkg/core"
+	"nodora.org/nodora/pkg/diag"
 	"nodora.org/nodora/pkg/types"
 )
 
@@ -40,11 +40,11 @@ func concatImpl(args []core.Value) (core.Value, error) {
 	}
 	delimVal, ok := delim.AsString()
 	if !ok {
-		return core.U(), fmt.Errorf("expected string for 'delim' argument, got %v", delim.Type())
+		return core.U(), diag.Note("expected string for 'delim' argument, got %v", delim.Type())
 	}
 	arrVal, ok := arr.AsArray()
 	if !ok {
-		return core.U(), fmt.Errorf(
+		return core.U(), diag.Note(
 			"expected %v for 'arr' argument, got %v",
 			types.NewArrayType(types.AnyType),
 			arr.Type(),
@@ -55,7 +55,7 @@ func concatImpl(args []core.Value) (core.Value, error) {
 		if str, ok := v.AsString(); ok {
 			parts = append(parts, str)
 		} else {
-			return core.U(), fmt.Errorf("expected string in 'arr', got %v", v.Type())
+			return core.U(), diag.Note("expected string in 'arr', got %v", v.Type())
 		}
 	}
 	return core.V(strings.Join(parts, delimVal)), nil

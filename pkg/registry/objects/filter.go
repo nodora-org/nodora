@@ -1,9 +1,8 @@
 package objects
 
 import (
-	"fmt"
-
 	"nodora.org/nodora/pkg/core"
+	"nodora.org/nodora/pkg/diag"
 	"nodora.org/nodora/pkg/types"
 )
 
@@ -29,20 +28,20 @@ func filterImpl(args []core.Value) (core.Value, error) {
 
 	objVal, ok := obj.AsObject()
 	if !ok {
-		return core.U(), fmt.Errorf("expected object for 'obj' argument, got %v", obj.Type())
+		return core.U(), diag.Note("expected object for 'obj' argument, got %v", obj.Type())
 	}
 
 	keys := args[1]
 	keysVal, ok := keys.AsArray()
 	if !ok {
-		return core.U(), fmt.Errorf("expected array for 'keys' argument, got %v", obj.Type())
+		return core.U(), diag.Note("expected array for 'keys' argument, got %v", obj.Type())
 	}
 
 	result := make(core.ValueMap)
 	for _, k := range keysVal {
 		keyVal, ok := k.AsString()
 		if !ok {
-			return core.U(), fmt.Errorf("expected string in 'keys' array, got %v", k.Raw)
+			return core.U(), diag.Note("expected string in 'keys' array, got %v", k.Type())
 		}
 		if val, exists := objVal[keyVal]; exists {
 			result[keyVal] = val

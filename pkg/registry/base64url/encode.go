@@ -2,9 +2,9 @@ package base64url
 
 import (
 	"encoding/base64"
-	"fmt"
 
 	"nodora.org/nodora/pkg/core"
+	"nodora.org/nodora/pkg/diag"
 	"nodora.org/nodora/pkg/types"
 )
 
@@ -23,7 +23,7 @@ func encodeImpl(args []core.Value) (core.Value, error) {
 	str := args[0]
 	strVal, ok := str.AsString()
 	if !ok {
-		return core.U(), fmt.Errorf("expected string for 'str' argument, got %v", str.Type())
+		return core.U(), diag.Note("expected string for 'str' argument, got %v", str.Type())
 	}
 	encoded := base64.URLEncoding.EncodeToString([]byte(strVal))
 	return core.V(encoded), nil
