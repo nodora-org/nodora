@@ -1,10 +1,10 @@
 package strings
 
 import (
-	"fmt"
 	"strings"
 
 	"nodora.org/nodora/pkg/core"
+	"nodora.org/nodora/pkg/diag"
 	"nodora.org/nodora/pkg/types"
 )
 
@@ -40,11 +40,11 @@ func endsWithImpl(args []core.Value) (core.Value, error) {
 	}
 	strVal, ok := str.AsString()
 	if !ok {
-		return core.U(), fmt.Errorf("expected string for 'str' argument, got %v", str.Type())
+		return core.U(), diag.Note("expected string for 'str' argument, got %v", str.Type())
 	}
 	suffixVal, ok := suffix.AsString()
 	if !ok {
-		return core.U(), fmt.Errorf("expected string for 'suffix' argument, got %v", suffix.Type())
+		return core.U(), diag.Note("expected string for 'suffix' argument, got %v", suffix.Type())
 	}
 	return core.V(strings.HasSuffix(strVal, suffixVal)), nil
 }

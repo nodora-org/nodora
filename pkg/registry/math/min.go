@@ -1,10 +1,10 @@
 package math
 
 import (
-	"fmt"
 	"math"
 
 	"nodora.org/nodora/pkg/core"
+	"nodora.org/nodora/pkg/diag"
 	"nodora.org/nodora/pkg/types"
 )
 
@@ -30,11 +30,11 @@ func minImpl(args []core.Value) (core.Value, error) {
 	}
 	xx, ok := x.AsFloat()
 	if !ok {
-		return core.U(), fmt.Errorf("expected number for 'x' argument, got %v", x.Type())
+		return core.U(), diag.Note("expected number for 'x' argument, got %v", x.Type())
 	}
 	yy, ok := y.AsFloat()
 	if !ok {
-		return core.U(), fmt.Errorf("expected number for 'y' argument, got %v", y.Type())
+		return core.U(), diag.Note("expected number for 'y' argument, got %v", y.Type())
 	}
 	return core.V(math.Min(xx, yy)), nil
 }

@@ -2,12 +2,14 @@ package nir
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
 	"strings"
 
 	"nodora.org/nodora/pkg/core"
+	"nodora.org/nodora/pkg/diag"
 	"nodora.org/nodora/pkg/registry"
 	"nodora.org/nodora/pkg/schema"
 	"nodora.org/nodora/pkg/types"
@@ -63,6 +65,7 @@ type EvaluationContext struct {
 	Slots     []core.Value
 	Emissions []EmittedSignal
 	Tracer    Tracer
+	Diag      diag.Sink
 }
 
 type Expr interface {
@@ -156,7 +159,7 @@ func (i *IdxExpr) Evaluate(ctx *EvaluationContext) (core.Value, error) {
 	if err != nil {
 		return core.U(), err
 	}
-	return evaluateAccess(from, idx)
+	return evaluateAccess(ctx, from, idx, "")
 }
 
 type SelExpr struct {
@@ -184,13 +187,13 @@ func (s *SelExpr) Evaluate(ctx *EvaluationContext) (core.Value, error) {
 			if err != nil {
 				return core.U(), err
 			}
-			curr, err = evaluateAccess(curr, val)
+			curr, err = evaluateAccess(ctx, curr, val, s.Path)
 			if err != nil {
 				return curr, err
 			}
 			exprIdx++
 		} else {
-			curr, err = evaluateFieldAccess(curr, key)
+			curr, err = evaluateFieldAccess(ctx, curr, key, s.Path)
 			if err != nil {
 				return curr, err
 			}
@@ -200,10 +203,31 @@ func (s *SelExpr) Evaluate(ctx *EvaluationContext) (core.Value, error) {
 	return curr, nil
 }
 
-func evaluateFieldAccess(target core.Value, key string) (core.Value, error) {
+func (ctx *EvaluationContext) diagnose(level diag.Level, origin, format string, args ...any) error {
+	if !ctx.Diag.Policy.Wants(level) {
+		return nil
+	}
+	return ctx.Diag.Report(diag.Diagnostic{
+		Level:   level,
+		Message: fmt.Sprintf(format, args...),
+		Origin:  origin,
+	})
+}
+
+func (ctx *EvaluationContext) operandMismatch(op *Op, lval, rval core.Value) error {
+	ctx.Slots[*op.Out] = core.U()
+	return ctx.diagnose(diag.LevelNote, string(op.Kind),
+		"operator '%s' cannot be applied to %s and %s", binaryOpSymbols[op.Kind],
+		describe(lval),
+		describe(rval),
+	)
+}
+
+func evaluateFieldAccess(ctx *EvaluationContext, target core.Value, key, path string) (core.Value, error) {
 	obj, ok := target.AsObject()
 	if !ok {
-		return core.U(), fmt.Errorf("cannot access into %v with value of type string", target.Type())
+		return core.U(), ctx.diagnose(diag.LevelNote, path,
+			"cannot access field %q of %s", key, describe(target))
 	}
 	val, exists := obj[key]
 	if !exists {
@@ -212,50 +236,35 @@ func evaluateFieldAccess(target core.Value, key string) (core.Value, error) {
 	return val, nil
 }
 
-func evaluateAccess(target core.Value, val core.Value) (core.Value, error) {
-	if target.IsUndefined() || val.IsUndefined() {
+func evaluateAccess(ctx *EvaluationContext, target, key core.Value, path string) (core.Value, error) {
+	if target.IsUndefined() || key.IsUndefined() {
 		return core.U(), nil
 	}
 	if arr, ok := target.AsArray(); ok {
-		return evaluateArrayAccess(arr, val)
+		idx, ok := key.AsIndex()
+		if !ok {
+			return core.U(), ctx.diagnose(diag.LevelNote, path,
+				"array index must be an integer, got %s", describe(key))
+		}
+		if idx < 0 || idx >= len(arr) {
+			return core.U(), nil
+		}
+		return arr[idx], nil
 	}
 	if obj, ok := target.AsObject(); ok {
-		return evaluateObjectAccess(obj, val)
+		k, ok := key.AsString()
+		if !ok {
+			return core.U(), ctx.diagnose(diag.LevelNote, path,
+				"object key must be a string, got %s", describe(key))
+		}
+		val, exists := obj[k]
+		if !exists {
+			return core.U(), nil
+		}
+		return val, nil
 	}
-
-	return core.U(), fmt.Errorf("cannot access into %v with value of type %v", target.Type(), val.Type())
-}
-
-func evaluateArrayAccess(from []core.Value, indexVal core.Value) (core.Value, error) {
-	if indexVal.IsUndefined() {
-		return core.U(), nil
-	}
-	idx, ok := indexVal.AsIndex()
-	if !ok {
-		return core.U(), fmt.Errorf("array index must be int, got %s", indexVal.Type())
-	}
-	if idx < 0 || idx >= len(from) {
-		return core.U(), nil
-	}
-	return from[idx], nil
-}
-
-func evaluateObjectAccess(from core.ValueMap, keyVal core.Value) (core.Value, error) {
-	if keyVal.IsUndefined() {
-		return core.U(), nil
-	}
-	key, ok := keyVal.AsString()
-	if !ok {
-		return core.U(), fmt.Errorf(
-			"field key must be string, got %s",
-			keyVal.Type(),
-		)
-	}
-	val, exists := from[key]
-	if !exists {
-		return core.U(), nil
-	}
-	return val, nil
+	return core.U(), ctx.diagnose(diag.LevelNote, path,
+		"cannot index into %s with %s", describe(target), describe(key))
 }
 
 type SignalExpr struct {
@@ -270,8 +279,15 @@ func (s *SignalExpr) Evaluate(ctx *EvaluationContext) (core.Value, error) {
 		if err != nil {
 			return core.U(), err
 		}
-		if condBool, ok := val.AsBool(); !ok || !condBool {
-			return core.U(), nil // do not emit signal if condition is false
+		condBool, ok := val.AsBool()
+		if !ok && !val.IsUndefined() {
+			if err := ctx.diagnose(diag.LevelNote, s.Name,
+				"signal condition must be a bool, got %s", describe(val)); err != nil {
+				return core.U(), err
+			}
+		}
+		if !condBool {
+			return core.U(), nil // do not emit signal if condition is false or undefined
 		}
 	}
 	args := make([]any, len(s.Args))
@@ -322,7 +338,7 @@ func (ctx *EvaluationContext) resolve(c *CallExpr) (*types.Func, error) {
 		fn, ok = registry.Global().Get(c.Func.Namespace, c.Func.Name)
 	}
 	if !ok {
-		return nil, fmt.Errorf("undefined function '%s'", c.Func.String())
+		return nil, diag.Haltf("undefined function '%s'", c.Func.String())
 	}
 	return fn, nil
 }
@@ -352,12 +368,29 @@ func (c *CallExpr) Evaluate(ctx *EvaluationContext) (core.Value, error) {
 		}
 	}
 
-	val, err := fn.Fn(args)
-	if err != nil {
-		return core.U(), fmt.Errorf("%v: %v", fn.FullPath(), err)
+	// an argument of the wrong type, possible with dynamic data the type
+	// checker cannot see, makes the call undefined
+	for i, arg := range args {
+		if i >= len(fn.Args) || arg.IsUndefined() || types.Matches(fn.Args[i].Type, arg) {
+			continue
+		}
+		return core.U(), ctx.diagnose(diag.LevelNote, fn.FullPath(),
+			"expected %v for '%s' argument, got %s", fn.Args[i].Type, fn.Args[i].Name, describe(arg))
 	}
 
-	return val, nil
+	val, err := fn.Fn(args)
+	if err == nil {
+		return val, nil
+	}
+	if diag.IsHalt(err) {
+		var abort *diag.AbortError
+		if errors.As(err, &abort) {
+			return core.U(), err
+		}
+		return core.U(), fmt.Errorf("%v: %w", fn.FullPath(), err)
+	}
+
+	return core.U(), ctx.diagnose(diag.LevelOf(err), fn.FullPath(), "%s", err)
 }
 
 type LambdaParams struct {
@@ -390,7 +423,7 @@ func (le *LambdaExpr) Invoke(ctx *EvaluationContext, args []core.Value) (core.Va
 
 func (le *LambdaExpr) invoke(ctx *EvaluationContext, args []core.Value) (core.Value, error) {
 	if len(args) < len(le.Params) {
-		return core.U(), fmt.Errorf("lambda expects %d argument(s), got %d", len(le.Params), len(args))
+		return core.U(), diag.Haltf("lambda expects %d argument(s), got %d", len(le.Params), len(args))
 	}
 	for i, p := range le.Params {
 		slotIdx := p.SymIndex
@@ -488,7 +521,8 @@ func (op *Op) execute(ctx *EvaluationContext) error {
 		b, ok := val.AsBool()
 		if !ok {
 			ctx.Slots[*op.Out] = core.U()
-			return nil
+			return ctx.diagnose(diag.LevelNote, string(op.Kind),
+				"operand of '!' must be a 'bool', got %s", describe(val))
 		}
 		ctx.Slots[*op.Out] = core.Bool(!b)
 		return nil
@@ -504,7 +538,8 @@ func (op *Op) execute(ctx *EvaluationContext) error {
 		condBool, ok := condVal.AsBool()
 		if !ok {
 			ctx.Slots[*op.Out] = core.U()
-			return nil
+			return ctx.diagnose(diag.LevelNote, string(op.Kind),
+				"condition must be a bool, got %s", describe(condVal))
 		}
 		idx := 1
 		if !condBool {
@@ -520,7 +555,7 @@ func (op *Op) execute(ctx *EvaluationContext) error {
 		_, err := op.Args[0].Evaluate(ctx)
 		return err
 	}
-	return fmt.Errorf("unknown operation '%s'", op.Kind)
+	return diag.Haltf("unknown operation '%s'", op.Kind)
 }
 
 func performFloatOp(l, r float64, op *Op, ctx *EvaluationContext) error {
@@ -534,7 +569,8 @@ func performFloatOp(l, r float64, op *Op, ctx *EvaluationContext) error {
 	case opcDiv:
 		if r == 0 {
 			ctx.Slots[*op.Out] = core.U() // div by zero is undefined
-			return nil
+			return ctx.diagnose(diag.LevelWarning, string(op.Kind),
+				"division of %v by zero", l)
 		}
 		ctx.Slots[*op.Out] = core.Num(l / r)
 	case opcMod:
@@ -543,12 +579,14 @@ func performFloatOp(l, r float64, op *Op, ctx *EvaluationContext) error {
 		// zero, so it is a modulo by zero as well
 		if !core.InInt64Range(l) || !core.InInt64Range(r) {
 			ctx.Slots[*op.Out] = core.U()
-			return nil
+			return ctx.diagnose(diag.LevelWarning, string(op.Kind),
+				"modulo operands must be within the int64 range, got %v and %v", l, r)
 		}
 		ri := int64(r)
 		if ri == 0 {
 			ctx.Slots[*op.Out] = core.U() // mod (div) by zero is undefined
-			return nil
+			return ctx.diagnose(diag.LevelWarning, string(op.Kind),
+				"modulo of %v by %v, which truncates to zero", l, r)
 		}
 		ctx.Slots[*op.Out] = core.Num(float64(int64(l) % ri))
 	case opcLt:
@@ -560,7 +598,7 @@ func performFloatOp(l, r float64, op *Op, ctx *EvaluationContext) error {
 	case opcGte:
 		ctx.Slots[*op.Out] = core.Bool(l >= r)
 	default:
-		return fmt.Errorf("invalid operation: %v %s %v", l, op.Kind, r)
+		return diag.Haltf("invalid operation: %v %s %v", l, op.Kind, r)
 	}
 	return nil
 }
@@ -576,11 +614,16 @@ func executeBinaryOp(op *Op, ctx *EvaluationContext) error {
 	}
 
 	switch op.code {
-	case opcAnd:
-		ctx.Slots[*op.Out] = kleeneAnd(lval, rval)
-		return nil
-	case opcOr:
-		ctx.Slots[*op.Out] = kleeneOr(lval, rval)
+	case opcAnd, opcOr:
+		logic := kleeneAnd
+		if op.code == opcOr {
+			logic = kleeneOr
+		}
+		res, ok := logic(lval, rval)
+		if !ok {
+			return ctx.operandMismatch(op, lval, rval)
+		}
+		ctx.Slots[*op.Out] = res
 		return nil
 	}
 
@@ -599,7 +642,11 @@ func executeBinaryOp(op *Op, ctx *EvaluationContext) error {
 		ctx.Slots[*op.Out] = core.Bool(!core.SafeEquals(lval, rval))
 		return nil
 	case opcIn:
-		ctx.Slots[*op.Out] = evaluateIn(lval, rval)
+		res := evaluateIn(lval, rval)
+		ctx.Slots[*op.Out] = res
+		if res.IsUndefined() {
+			return ctx.operandMismatch(op, lval, rval)
+		}
 		return nil
 	}
 
@@ -609,8 +656,7 @@ func executeBinaryOp(op *Op, ctx *EvaluationContext) error {
 		case opcAdd:
 			r, ok := rval.AsString()
 			if !ok {
-				ctx.Slots[*op.Out] = core.U()
-				return nil
+				return ctx.operandMismatch(op, lval, rval)
 			}
 			ctx.Slots[*op.Out] = core.V(l + r)
 			return nil
@@ -618,8 +664,7 @@ func executeBinaryOp(op *Op, ctx *EvaluationContext) error {
 			// lexicographic by byte (UTF-8 code point order)
 			r, ok := rval.AsString()
 			if !ok {
-				ctx.Slots[*op.Out] = core.U()
-				return nil
+				return ctx.operandMismatch(op, lval, rval)
 			}
 			var res bool
 			switch op.code {
@@ -635,50 +680,50 @@ func executeBinaryOp(op *Op, ctx *EvaluationContext) error {
 			ctx.Slots[*op.Out] = core.Bool(res)
 			return nil
 		default:
-			ctx.Slots[*op.Out] = core.U()
-			return nil
+			return ctx.operandMismatch(op, lval, rval)
 		}
 	}
 
-	l, lok := lval.AsFloat()
-	r, rok := rval.AsFloat()
+	l, lok := lval.Raw.(float64)
+	r, rok := rval.Raw.(float64)
 	if !lok || !rok {
-		ctx.Slots[*op.Out] = core.U()
-		return nil
+		return ctx.operandMismatch(op, lval, rval)
 	}
 	return performFloatOp(l, r, op, ctx)
 }
 
-// three-valued logical AND; false dominates (`false && undefined` is false)
-func kleeneAnd(lval, rval core.Value) core.Value {
+// Three-valued logical AND; false dominates (`false && undefined` is false).
+// ok is false if an operand is neither a bool nor undefined.
+func kleeneAnd(lval, rval core.Value) (res core.Value, ok bool) {
 	lb, lok := lval.AsBool()
 	rb, rok := rval.AsBool()
 	if (lok && !lb) || (rok && !rb) {
-		return core.Bool(false)
+		return core.Bool(false), true
 	}
 	if lval.IsUndefined() || rval.IsUndefined() {
-		return core.U()
+		return core.U(), true
 	}
 	if lok && rok {
-		return core.Bool(lb && rb)
+		return core.Bool(lb && rb), true
 	}
-	return core.U()
+	return core.U(), false
 }
 
-// three-valued logical OR; true dominates (`true || undefined` is true)
-func kleeneOr(lval, rval core.Value) core.Value {
+// Three-valued logical OR; true dominates (`true || undefined` is true).
+// ok is false if an operand is neither a bool nor undefined.
+func kleeneOr(lval, rval core.Value) (res core.Value, ok bool) {
 	lb, lok := lval.AsBool()
 	rb, rok := rval.AsBool()
 	if (lok && lb) || (rok && rb) {
-		return core.Bool(true)
+		return core.Bool(true), true
 	}
 	if lval.IsUndefined() || rval.IsUndefined() {
-		return core.U()
+		return core.U(), true
 	}
 	if lok && rok {
-		return core.Bool(lb || rb)
+		return core.Bool(lb || rb), true
 	}
-	return core.U()
+	return core.U(), false
 }
 
 func evaluateIn(l, r core.Value) core.Value {

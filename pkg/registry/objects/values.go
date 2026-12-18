@@ -1,10 +1,10 @@
 package objects
 
 import (
-	"fmt"
 	"sort"
 
 	"nodora.org/nodora/pkg/core"
+	"nodora.org/nodora/pkg/diag"
 	"nodora.org/nodora/pkg/types"
 )
 
@@ -27,7 +27,7 @@ func valuesImpl(args []core.Value) (core.Value, error) {
 
 	objVal, ok := obj.AsObject()
 	if !ok {
-		return core.U(), fmt.Errorf("expected object for 'obj' argument, got %v", obj.Type())
+		return core.U(), diag.Note("expected object for 'obj' argument, got %v", obj.Type())
 	}
 
 	keys := make([]string, 0, len(objVal))

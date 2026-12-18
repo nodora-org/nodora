@@ -1,10 +1,10 @@
 package conv
 
 import (
-	"fmt"
 	"strconv"
 
 	"nodora.org/nodora/pkg/core"
+	"nodora.org/nodora/pkg/diag"
 	"nodora.org/nodora/pkg/types"
 )
 
@@ -37,7 +37,7 @@ func toStringImpl(args []core.Value) (core.Value, error) {
 	case float64:
 		return core.V(strconv.FormatFloat(v, 'f', -1, 64)), nil
 	default:
-		return core.U(), fmt.Errorf(
+		return core.U(), diag.Note(
 			"expected %v for 'x' argument, got %v",
 			types.NewUnionType(types.NumberType, types.BoolType, types.StringType),
 			x.Type(),

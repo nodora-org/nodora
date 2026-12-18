@@ -1,9 +1,8 @@
 package arrays
 
 import (
-	"fmt"
-
 	"nodora.org/nodora/pkg/core"
+	"nodora.org/nodora/pkg/diag"
 	"nodora.org/nodora/pkg/types"
 )
 
@@ -39,7 +38,7 @@ func filterImpl(args []core.Value) (core.Value, error) {
 	}
 	arrVal, ok := arr.AsArray()
 	if !ok {
-		return core.U(), fmt.Errorf(
+		return core.U(), diag.Note(
 			"expected %v for 'arr' argument, got %v",
 			types.NewArrayType(types.AnyType),
 			arr.Type(),
@@ -52,7 +51,7 @@ func filterImpl(args []core.Value) (core.Value, error) {
 	}
 	fn, ok := fx.AsLambda()
 	if !ok {
-		return core.U(), fmt.Errorf(
+		return core.U(), diag.Note(
 			"expected %v for 'fx' argument, got %v",
 			types.NewLambdaType([]types.Type{types.AnyType}, types.BoolType),
 			fx.Type(),
@@ -70,7 +69,7 @@ func filterImpl(args []core.Value) (core.Value, error) {
 		}
 		keep, ok := r.AsBool()
 		if !ok {
-			return core.U(), fmt.Errorf("expected a bool value, got %v", r.Type())
+			return core.U(), diag.Note("expected a bool value, got %v", r.Type())
 		}
 		if keep {
 			result = append(result, v)

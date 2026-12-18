@@ -6,7 +6,40 @@ export type EmittedSignal = {
 export type EvaluationResult = {
   outputs: Record<string, any>;
   emitted_signals: EmittedSignal[];
+  diagnostics?: Diagnostic[];
+  dropped_diagnostics?: number;
 };
+
+/**
+ * Represents the severity level of a diagnostic.
+ */
+export type DiagnosticLevel = "note" | "warning" | "error";
+
+/**
+ * A problem found while evaluating a rule. The expression it was reported on
+ * evaluates to undefined and evaluation goes on.
+ */
+export interface Diagnostic {
+  level: DiagnosticLevel;
+  message: string;
+  origin?: string;
+}
+
+/**
+ * Options for Engine.createEvaluator(). An option left out keeps its default.
+ */
+export interface EvaluatorOptions {
+  diagnostics?: DiagnosticOptions;
+}
+
+export interface DiagnosticOptions {
+  /** Lowest level recorded in results. Defaults to "error". */
+  minLevel?: DiagnosticLevel;
+  /** Abort evaluation on the first diagnostic at or above this level. Never by default. */
+  failOn?: DiagnosticLevel;
+  /** Most diagnostics recorded per evaluation, 100 by default; a negative value means no limit. */
+  limit?: number;
+}
 
 /**
  * A compiled Nodora ruleset.
@@ -29,7 +62,8 @@ export interface Evaluator {
 
   /**
    * Evaluates a rule with the given input. Throws a ValidationError if the
-   * rule names a schema and the input does not match it.
+   * rule names a schema and the input does not match it, and an
+   * EvaluationError if a diagnostic reaches the evaluator's failOn level.
    * @param ruleName - Name of the rule to evaluate
    * @param input - Input values for the rule
    * @returns Evaluation result
@@ -72,6 +106,11 @@ export interface RegisterFunctionOptions {
   namespace?: string;
   args?: FunctionArgSpec[];
   returnType: Type;
+  /**
+   * The implementation. It must return synchronously. Throwing reports an
+   * error diagnostic and the call evaluates to undefined; throw a
+   * DiagnosticError for another level, or a HaltError to stop evaluation.
+   */
   fn: (...args: any[]) => any;
 }
 
@@ -141,6 +180,33 @@ export class ValidationError extends Error {
 }
 
 /**
+ * Throw from a registered function to report a diagnostic at the given level.
+ * The call evaluates to undefined and evaluation goes on. Any other thrown
+ * error is reported at the error level.
+ */
+export class DiagnosticError extends Error {
+  constructor(level: DiagnosticLevel, message: string);
+  level: DiagnosticLevel;
+}
+
+/**
+ * Throw from a registered function to stop evaluation. evaluate() then throws
+ * an Error with this message.
+ */
+export class HaltError extends Error {
+  constructor(message: string);
+}
+
+/**
+ * Thrown by Evaluator.evaluate() when a diagnostic reaches the evaluator's
+ * failOn level. The rule's outputs are discarded and no signal listener runs.
+ */
+export class EvaluationError extends Error {
+  /** The diagnostic that aborted evaluation */
+  diagnostic: Diagnostic;
+}
+
+/**
  * Thrown by Engine.compile(). The message includes the positions, with columns
  * starting at 1.
  */
@@ -156,7 +222,7 @@ export class CompileError extends Error {
 
 export interface CompileOptions {
   /**
-   * Schema sources for rules that name a schema with "for", keyed by a name. 
+   * Schema sources for rules that name a schema with "for", keyed by a name.
    * All schemas share one namespace, so types declared in one can be used by another.
    */
   schemas?: Record<string, string>;
@@ -184,8 +250,12 @@ export interface Engine {
    * Create a new evaluator.
    * @param ruleset - The compiled ruleset, either as the object returned by
    *   compile() or as a JSON string
+   * @param options - Evaluator options
    */
-  createEvaluator(ruleset: Ruleset | string): Evaluator;
+  createEvaluator(
+    ruleset: Ruleset | string,
+    options?: EvaluatorOptions,
+  ): Evaluator;
 
   /**
    * Clean up engine resources. Evaluators created by it keep working.

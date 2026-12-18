@@ -1,10 +1,10 @@
 package time
 
 import (
-	"fmt"
 	gotime "time"
 
 	"nodora.org/nodora/pkg/core"
+	"nodora.org/nodora/pkg/diag"
 	"nodora.org/nodora/pkg/types"
 )
 
@@ -29,7 +29,7 @@ func startOfImpl(args []core.Value) (core.Value, error) {
 	}
 	ms, ok := tsArg.AsFloat()
 	if !ok {
-		return core.U(), fmt.Errorf("expected number for 'ts' argument, got %v", tsArg.Type())
+		return core.U(), diag.Note("expected number for 'ts' argument, got %v", tsArg.Type())
 	}
 
 	unitArg := args[1]
@@ -38,7 +38,7 @@ func startOfImpl(args []core.Value) (core.Value, error) {
 	}
 	unit, ok := unitArg.AsString()
 	if !ok {
-		return core.U(), fmt.Errorf("expected string for 'unit' argument, got %v", unitArg.Type())
+		return core.U(), diag.Note("expected string for 'unit' argument, got %v", unitArg.Type())
 	}
 
 	t := msToTime(ms)
@@ -61,7 +61,7 @@ func startOfImpl(args []core.Value) (core.Value, error) {
 	case "year":
 		result = gotime.Date(t.Year(), gotime.January, 1, 0, 0, 0, 0, gotime.UTC)
 	default:
-		return core.U(), fmt.Errorf("unsupported unit for start_of: %q (expected hour, day, week, month, year)", unit)
+		return core.U(), diag.Fail("unsupported unit for start_of: %q (expected hour, day, week, month, year)", unit)
 	}
 
 	return core.V(timeToMs(result)), nil

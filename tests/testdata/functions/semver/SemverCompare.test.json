@@ -37,7 +37,7 @@
       "v": 1,
       "w": 2
     },
-    "err": true
+    "expected": { "outputs": {}, "diagnostics": [{ "level": "note" }] }
   },
   {
     "strict": true,

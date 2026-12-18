@@ -1,9 +1,8 @@
 package strings
 
 import (
-	"fmt"
-
 	"nodora.org/nodora/pkg/core"
+	"nodora.org/nodora/pkg/diag"
 	"nodora.org/nodora/pkg/types"
 )
 
@@ -44,13 +43,13 @@ func substringImpl(args []core.Value) (core.Value, error) {
 	}
 	strVal, ok := str.AsString()
 	if !ok {
-		return core.U(), fmt.Errorf("expected string for 'str' argument, got %v", str.Type())
+		return core.U(), diag.Note("expected string for 'str' argument, got %v", str.Type())
 	}
 
 	start := args[1]
 	startVal, ok := start.AsInt()
 	if !ok {
-		return core.U(), fmt.Errorf("expected number for 'start' argument, got %v", start.Type())
+		return core.U(), diag.Note("expected number for 'start' argument, got %v", start.Type())
 	}
 
 	startVal = clampIndex(startVal, 0, len(strVal))
@@ -60,7 +59,7 @@ func substringImpl(args []core.Value) (core.Value, error) {
 		stop := args[2]
 		stopVal, ok = stop.AsInt()
 		if !ok {
-			return core.U(), fmt.Errorf("expected number for 'stop' argument, got %v", stop.Type())
+			return core.U(), diag.Note("expected number for 'stop' argument, got %v", stop.Type())
 		}
 		stopVal = clampIndex(stopVal, 0, len(strVal))
 	}

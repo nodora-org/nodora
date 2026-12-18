@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"nodora.org/nodora/pkg/core"
+	"nodora.org/nodora/pkg/diag"
 	"nodora.org/nodora/pkg/nir"
 	"nodora.org/nodora/pkg/registry"
 	"nodora.org/nodora/pkg/schema"
@@ -25,7 +26,8 @@ func (f SignalListenerFunc) Invoke(args []any) error {
 }
 
 type Evaluator struct {
-	Trace bool
+	Trace       bool
+	Diagnostics diag.Policy
 	// Resolves the functions the rules call, nil being the global registry.
 	// Must be set before the first evaluation.
 	Registry *registry.Registry
@@ -41,9 +43,19 @@ type Evaluator struct {
 }
 
 type EvaluationResult struct {
-	Outputs map[string]any      `json:"outputs"`
-	Signals []nir.EmittedSignal `json:"emitted_signals"`
-	Trace   *nir.Trace          `json:"-"`
+	Outputs            map[string]any      `json:"outputs"`
+	Signals            []nir.EmittedSignal `json:"emitted_signals"`
+	Diagnostics        []diag.Diagnostic   `json:"diagnostics,omitempty"`
+	DroppedDiagnostics int                 `json:"dropped_diagnostics,omitempty"`
+	Trace              *nir.Trace          `json:"-"`
+}
+
+type Options struct {
+	Diagnostics diag.Policy `json:"diagnostics"`
+}
+
+func (e *Evaluator) SetOptions(o Options) {
+	e.Diagnostics = o.Diagnostics
 }
 
 func NewEvaluator(ruleset *nir.Ruleset) *Evaluator {
@@ -132,6 +144,7 @@ func (e *Evaluator) EvaluateRule(ruleName string, input core.ValueMap) (*Evaluat
 		Funcs:     e.funcs,
 		Slots:     slots,
 		Emissions: []nir.EmittedSignal{},
+		Diag:      diag.Sink{Policy: e.Diagnostics},
 	}
 
 	var recorder *nir.Recorder
@@ -142,7 +155,7 @@ func (e *Evaluator) EvaluateRule(ruleName string, input core.ValueMap) (*Evaluat
 
 	for i := range rule.Ops {
 		if err := rule.Ops[i].Execute(evalCtx); err != nil {
-			err = fmt.Errorf("execution error at op[%d]: %v", i, err)
+			err = fmt.Errorf("execution error at op[%d]: %w", i, err)
 			if recorder == nil {
 				return nil, err
 			}
@@ -168,8 +181,10 @@ func (e *Evaluator) EvaluateRule(ruleName string, input core.ValueMap) (*Evaluat
 	}
 
 	result := &EvaluationResult{
-		Outputs: outputs,
-		Signals: evalCtx.Emissions,
+		Outputs:            outputs,
+		Signals:            evalCtx.Emissions,
+		Diagnostics:        evalCtx.Diag.Diagnostics,
+		DroppedDiagnostics: evalCtx.Diag.Dropped,
 	}
 
 	if recorder != nil {

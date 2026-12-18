@@ -1,11 +1,11 @@
 package glob
 
 import (
-	"fmt"
 	"path"
 	"strings"
 
 	"nodora.org/nodora/pkg/core"
+	"nodora.org/nodora/pkg/diag"
 	"nodora.org/nodora/pkg/types"
 )
 
@@ -35,16 +35,16 @@ func matchesImpl(args []core.Value) (core.Value, error) {
 
 	patternStr, ok := pattern.AsString()
 	if !ok {
-		return core.U(), fmt.Errorf("expected string for 'pattern' argument, got %v", pattern.Type())
+		return core.U(), diag.Note("expected string for 'pattern' argument, got %v", pattern.Type())
 	}
 	subjStr, ok := subj.AsString()
 	if !ok {
-		return core.U(), fmt.Errorf("expected string for 'subj' argument, got %v", subj.Type())
+		return core.U(), diag.Note("expected string for 'subj' argument, got %v", subj.Type())
 	}
 
 	matched, err := match(patternStr, subjStr)
 	if err != nil {
-		return core.U(), err
+		return core.U(), diag.Fail("invalid pattern %q: %w", patternStr, err)
 	}
 
 	return core.V(matched), nil

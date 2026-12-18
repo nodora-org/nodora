@@ -2,9 +2,9 @@ package base64
 
 import (
 	"encoding/base64"
-	"fmt"
 
 	"nodora.org/nodora/pkg/core"
+	"nodora.org/nodora/pkg/diag"
 	"nodora.org/nodora/pkg/types"
 )
 
@@ -23,11 +23,11 @@ func decodeImpl(args []core.Value) (core.Value, error) {
 	str := args[0]
 	strVal, ok := str.AsString()
 	if !ok {
-		return core.U(), fmt.Errorf("expected string for 'str' argument, got %v", str.Type())
+		return core.U(), diag.Note("expected string for 'str' argument, got %v", str.Type())
 	}
 	decoded, err := base64.StdEncoding.DecodeString(strVal)
 	if err != nil {
-		return core.U(), err
+		return core.U(), diag.Fail("invalid base64: %w", err)
 	}
 	return core.V(string(decoded)), nil
 }

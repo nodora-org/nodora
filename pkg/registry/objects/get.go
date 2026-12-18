@@ -1,9 +1,8 @@
 package objects
 
 import (
-	"fmt"
-
 	"nodora.org/nodora/pkg/core"
+	"nodora.org/nodora/pkg/diag"
 	"nodora.org/nodora/pkg/types"
 )
 
@@ -30,13 +29,13 @@ func getImpl(args []core.Value) (core.Value, error) {
 
 	objVal, ok := obj.AsObject()
 	if !ok {
-		return core.U(), fmt.Errorf("expected object for 'obj' argument, got %v", obj.Type())
+		return core.U(), diag.Note("expected object for 'obj' argument, got %v", obj.Type())
 	}
 
 	key := args[1]
 	keyVal, ok := key.AsString()
 	if !ok {
-		return core.U(), fmt.Errorf("expected string for 'key' argument, got %v", key.Type())
+		return core.U(), diag.Note("expected string for 'key' argument, got %v", key.Type())
 	}
 
 	defaultVal := args[2]

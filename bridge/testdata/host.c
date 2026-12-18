@@ -6,7 +6,7 @@
 
 #include "libnodora.h"
 
-enum { ADD, FAIL, ECHO, UNDEF, NULLPTR, MALFORMED, REENTER };
+enum { ADD, FAIL, ECHO, UNDEF, NULLPTR, MALFORMED, REENTER, WARN, HALT };
 
 static int failed;
 static long long engine, evaluator;
@@ -26,6 +26,10 @@ static char* host(long long id, const char* args) {
 		return reply(buf);
 	case FAIL:
 		return reply("{\"error\":\"boom\"}");
+	case WARN:
+		return reply("{\"error\":\"odd\",\"level\":\"warning\"}");
+	case HALT:
+		return reply("{\"halt\":\"stop\"}");
 	case ECHO:
 		snprintf(buf, sizeof buf, "{\"data\":%s}", args);
 		return reply(buf);
@@ -86,6 +90,8 @@ int main(int argc, char** argv) {
 	reg("nullptr", "", NULLPTR);
 	reg("malformed", "", MALFORMED);
 	reg("reenter", "", REENTER);
+	reg("warn", "", WARN);
+	reg("halt", "", HALT);
 
 	expect("duplicate", NodoraEngineRegisterFunction(engine, "{\"namespace\":\"host\",\"name\":\"add\",\"returnType\":\"any\"}", 0, host), "already registered");
 	expect("bad spec", NodoraEngineRegisterFunction(engine, "nope", 0, host), "failed to parse function spec");
@@ -102,7 +108,9 @@ int main(int argc, char** argv) {
 		"rule Undef { out r = is_defined(host::undef()) }\n"
 		"rule NullPtr { out r = host::nullptr() }\n"
 		"rule Malformed { out r = host::malformed() }\n"
-		"rule Reenter { out r = host::reenter() }\n");
+		"rule Reenter { out r = host::reenter() }\n"
+		"rule Warn { out r = host::warn() }\n"
+		"rule Halt { out r = host::halt() }\n");
 	const char* prefix = "{\"data\":";
 	if (strncmp(compiled, prefix, strlen(prefix)) != 0) {
 		fprintf(stderr, "compile: %s\n", compiled);
@@ -110,17 +118,35 @@ int main(int argc, char** argv) {
 	}
 	compiled[strlen(compiled) - 1] = '\0'; // unwrap the envelope
 	char* created = NodoraEngineNewEvaluator(engine, compiled + strlen(prefix));
-	NodoraFree(compiled);
 	if (sscanf(created, "{\"data\":%lld}", &evaluator) != 1) {
 		fprintf(stderr, "new evaluator: %s\n", created);
 		return 1;
 	}
 	NodoraFree(created);
+	long long strictEvaluator;
+	created = NodoraEngineNewEvaluatorWithOptions(engine, compiled + strlen(prefix), "{\"diagnostics\":{\"minLevel\":\"note\",\"failOn\":\"error\"}}");
+	if (sscanf(created, "{\"data\":%lld}", &strictEvaluator) != 1) {
+		fprintf(stderr, "new evaluator with options: %s\n", created);
+		return 1;
+	}
+	NodoraFree(created);
+	expect("bad options", NodoraEngineNewEvaluatorWithOptions(engine, compiled + strlen(prefix), "{\"diagnostics\":{\"minLevel\":\"loud\"}}"),
+		"unknown diagnostic level");
+	NodoraFree(compiled);
 
 	eval("Add", "{\"x\":1,\"y\":2}", "\"r\":3}");
 	eval("Add", "{\"x\":1}", "\"outputs\":{}"); // required argument is undefined
 	eval("Const", "{}", "\"r\":3}");
-	eval("Fail", "{}", "host::fail: boom");
+	// a host error is a diagnostic, unless the evaluator aborts on errors
+	eval("Fail", "{}", "\"message\":\"boom\",\"origin\":\"host::fail\"}");
+	expect("strict Fail", NodoraEvaluate(strictEvaluator, "Fail", "{}"), "\"error\":\"execution error at op[0]: host::fail: boom\"");
+	expect("strict Fail", NodoraEvaluate(strictEvaluator, "Fail", "{}"), "\"diagnostic\":{\"level\":\"error\",\"message\":\"boom\"");
+	// a level below error is not recorded by default, and does not abort
+	eval("Warn", "{}", "{\"data\":{\"outputs\":{},\"emitted_signals\":[]}}");
+	expect("strict Warn", NodoraEvaluate(strictEvaluator, "Warn", "{}"), "\"level\":\"warning\",\"message\":\"odd\"");
+	// a halt stops evaluation whatever the options
+	eval("Halt", "{}", "{\"error\":\"execution error at op[0]: host::halt: stop\"}");
+	NodoraDestroyEvaluator(strictEvaluator);
 	eval("Echo", "{\"x\":{\"k\":[true,null,\"\\u017e\\u0000\"]},\"y\":1}", "\"r\":[{\"k\":[true,null,\"\xc5\xbe\\u0000\"]},1]");
 	eval("Echo", "{\"x\":1}", "\"r\":[1]}");
 	eval("Echo", "{\"y\":1}", "\"r\":[null,1]}");

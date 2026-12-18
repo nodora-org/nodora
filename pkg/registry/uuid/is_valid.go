@@ -2,10 +2,10 @@ package uuid
 
 import (
 	"encoding/hex"
-	"fmt"
 	"strings"
 
 	"nodora.org/nodora/pkg/core"
+	"nodora.org/nodora/pkg/diag"
 	"nodora.org/nodora/pkg/types"
 )
 
@@ -24,7 +24,7 @@ func isValidImpl(args []core.Value) (core.Value, error) {
 	str := args[0]
 	strVal, ok := str.AsString()
 	if !ok {
-		return core.U(), fmt.Errorf("expected string for 'str' argument, got %v", str.Type())
+		return core.U(), diag.Note("expected string for 'str' argument, got %v", str.Type())
 	}
 	return core.V(isValidUUID(strVal)), nil
 }

@@ -1,10 +1,9 @@
 package semver
 
 import (
-	"fmt"
-
 	"golang.org/x/mod/semver"
 	"nodora.org/nodora/pkg/core"
+	"nodora.org/nodora/pkg/diag"
 	"nodora.org/nodora/pkg/types"
 )
 
@@ -26,12 +25,12 @@ func compareImpl(args []core.Value) (core.Value, error) {
 	v := args[0]
 	vv, ok := args[0].AsString()
 	if !ok {
-		return core.U(), fmt.Errorf("expected string for 'v' argument, got %v", v.Type())
+		return core.U(), diag.Note("expected string for 'v' argument, got %v", v.Type())
 	}
 	w := args[1]
 	ww, ok := args[1].AsString()
 	if !ok {
-		return core.U(), fmt.Errorf("expected string for 'w' argument, got %v", w.Type())
+		return core.U(), diag.Note("expected string for 'w' argument, got %v", w.Type())
 	}
 	return core.V(semver.Compare(vv, ww)), nil
 }

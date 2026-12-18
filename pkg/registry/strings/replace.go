@@ -1,10 +1,10 @@
 package strings
 
 import (
-	"fmt"
 	"strings"
 
 	"nodora.org/nodora/pkg/core"
+	"nodora.org/nodora/pkg/diag"
 	"nodora.org/nodora/pkg/types"
 )
 
@@ -47,15 +47,15 @@ func replaceImpl(args []core.Value) (core.Value, error) {
 	}
 	strVal, ok := str.AsString()
 	if !ok {
-		return core.U(), fmt.Errorf("expected string for 'str' argument, got %v", str.Type())
+		return core.U(), diag.Note("expected string for 'str' argument, got %v", str.Type())
 	}
 	oldVal, ok := old.AsString()
 	if !ok {
-		return core.U(), fmt.Errorf("expected string for 'old' argument, got %v", old.Type())
+		return core.U(), diag.Note("expected string for 'old' argument, got %v", old.Type())
 	}
 	newVal, ok := new.AsString()
 	if !ok {
-		return core.U(), fmt.Errorf("expected string for 'new' argument, got %v", new.Type())
+		return core.U(), diag.Note("expected string for 'new' argument, got %v", new.Type())
 	}
 	return core.V(strings.ReplaceAll(strVal, oldVal, newVal)), nil
 }

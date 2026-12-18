@@ -1,9 +1,8 @@
 package math
 
 import (
-	"fmt"
-
 	"nodora.org/nodora/pkg/core"
+	"nodora.org/nodora/pkg/diag"
 	"nodora.org/nodora/pkg/types"
 )
 
@@ -31,15 +30,15 @@ func clampImpl(args []core.Value) (core.Value, error) {
 	}
 	xx, ok := x.AsFloat()
 	if !ok {
-		return core.U(), fmt.Errorf("expected number for 'x' argument, got %v", x.Type())
+		return core.U(), diag.Note("expected number for 'x' argument, got %v", x.Type())
 	}
 	minV, ok := min.AsFloat()
 	if !ok {
-		return core.U(), fmt.Errorf("expected number for 'min' argument, got %v", min.Type())
+		return core.U(), diag.Note("expected number for 'min' argument, got %v", min.Type())
 	}
 	maxV, ok := max.AsFloat()
 	if !ok {
-		return core.U(), fmt.Errorf("expected number for 'max' argument, got %v", max.Type())
+		return core.U(), diag.Note("expected number for 'max' argument, got %v", max.Type())
 	}
 	if xx < minV {
 		return core.V(minV), nil

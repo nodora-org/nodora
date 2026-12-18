@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 
 	"nodora.org/nodora/pkg/core"
+	"nodora.org/nodora/pkg/diag"
 	"nodora.org/nodora/pkg/types"
 )
 
@@ -25,7 +26,7 @@ func marshalImpl(args []core.Value) (core.Value, error) {
 	}
 	data, err := json.Marshal(value.ToRaw())
 	if err != nil {
-		return core.U(), err
+		return core.U(), diag.Fail("cannot marshal: %w", err)
 	}
 	return core.V(string(data)), nil
 }

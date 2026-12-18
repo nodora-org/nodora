@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 	"syscall/js"
 
@@ -15,7 +14,9 @@ import (
 	"nodora.org/nodora/internal/semantics"
 	"nodora.org/nodora/pkg/compiler"
 	"nodora.org/nodora/pkg/core"
+	"nodora.org/nodora/pkg/diag"
 	"nodora.org/nodora/pkg/evaluator"
+	"nodora.org/nodora/pkg/host"
 	"nodora.org/nodora/pkg/nir"
 	"nodora.org/nodora/pkg/registry"
 	_ "nodora.org/nodora/pkg/registry/all"
@@ -117,6 +118,14 @@ func getEngine(id int) (*engine, error) {
 	return e, nil
 }
 
+func getEvaluator(id int) (*evaluator.Evaluator, error) {
+	ev, ok := evaluators[id]
+	if !ok {
+		return nil, fmt.Errorf("evaluator not found: %d", id)
+	}
+	return ev, nil
+}
+
 func compile(this js.Value, args []js.Value) any {
 	if len(args) < 2 {
 		return errorObject("expected arguments: engineId, src")
@@ -139,12 +148,7 @@ func compile(this js.Value, args []js.Value) any {
 		return compileErrorObject(err)
 	}
 
-	jsonBytes, err := json.Marshal(ruleset)
-	if err != nil {
-		return errorObject(err.Error())
-	}
-
-	return js.Global().Get("JSON").Call("parse", string(jsonBytes))
+	return marshalJS(ruleset)
 }
 
 func createEvaluator(this js.Value, args []js.Value) any {
@@ -161,6 +165,13 @@ func createEvaluator(this js.Value, args []js.Value) any {
 	if err != nil {
 		return errorObject(err.Error())
 	}
+	if len(args) > 2 && !args[2].IsUndefined() {
+		var opts evaluator.Options
+		if err := unmarshalJS(args[2], &opts); err != nil {
+			return errorObject("invalid evaluator options: " + err.Error())
+		}
+		ev.SetOptions(opts)
+	}
 
 	evaluatorID++
 	id := evaluatorID
@@ -174,29 +185,26 @@ func evaluateRule(this js.Value, args []js.Value) any {
 		return errorObject("expected arguments: evaluatorId, ruleName, input")
 	}
 
-	id := args[0].Int()
-	ruleName := args[1].String()
-	inputJS := args[2]
-
-	ev, ok := evaluators[id]
-	if !ok {
-		return errorObject("evaluator not found: " + strconv.Itoa(id))
+	ev, err := getEvaluator(args[0].Int())
+	if err != nil {
+		return errorObject(err.Error())
 	}
 
-	input := jsToValueMap(inputJS)
-	result, err := ev.EvaluateRule(ruleName, input)
+	ruleName := args[1].String()
+	result, err := ev.EvaluateRule(ruleName, jsToValueMap(args[2]))
 	if err != nil {
 		var validationErr *schema.ValidationError
 		if errors.As(err, &validationErr) {
 			return validationErrorObject(ruleName, validationErr)
 		}
+		var diagErr *diag.AbortError
+		if errors.As(err, &diagErr) {
+			return evaluationErrorObject(err, diagErr.Diagnostic)
+		}
 		return errorObject(err.Error())
 	}
 
-	jsonBytes, _ := json.Marshal(result)
-	jsonObj := js.Global().Get("JSON")
-
-	return jsonObj.Call("parse", string(jsonBytes))
+	return marshalJS(result)
 }
 
 func registerCallback(this js.Value, args []js.Value) any {
@@ -204,15 +212,13 @@ func registerCallback(this js.Value, args []js.Value) any {
 		return errorObject("expected arguments: evaluatorId, signalName, callback")
 	}
 
-	id := args[0].Int()
-	signalName := args[1].String()
-	callback := args[2]
-
-	ev, ok := evaluators[id]
-	if !ok {
-		return errorObject("evaluator not found: " + strconv.Itoa(id))
+	ev, err := getEvaluator(args[0].Int())
+	if err != nil {
+		return errorObject(err.Error())
 	}
 
+	signalName := args[1].String()
+	callback := args[2]
 	ev.OnSignal(signalName, func(args []any) error {
 		jsArgs := make([]any, len(args))
 		for i, arg := range args {
@@ -230,8 +236,7 @@ func destroyEvaluator(this js.Value, args []js.Value) any {
 		return errorObject("expected arguments: evaluatorId")
 	}
 
-	id := args[0].Int()
-	delete(evaluators, id)
+	delete(evaluators, args[0].Int())
 
 	return js.Undefined()
 }
@@ -249,17 +254,15 @@ func registerFunction(this js.Value, args []js.Value) any {
 	spec := args[1]
 	callback := args[2]
 
-	var fnSpec registry.FuncSpec
-	specJSON := js.Global().Get("JSON").Call("stringify", spec).String()
-	if err := json.Unmarshal([]byte(specJSON), &fnSpec); err != nil {
+	var fnSpec host.FuncSpec
+	if err := unmarshalJS(spec, &fnSpec); err != nil {
 		return errorObject("failed to parse function spec: " + err.Error())
 	}
 
 	fn := func(fnArgs []core.Value) (result core.Value, err error) {
 		defer func() {
 			if r := recover(); r != nil {
-				err = fmt.Errorf("JS function '%s' threw: %v", fnSpec.Name, r)
-				result = core.U()
+				result, err = core.U(), diag.Haltf("JS function '%s' failed: %v", fnSpec.Name, r)
 			}
 		}()
 
@@ -268,22 +271,38 @@ func registerFunction(this js.Value, args []js.Value) any {
 			jsArgs[i] = valueToJS(arg)
 		}
 
-		jsResult := callback.Invoke(jsArgs...)
-
-		// reject if the result is a Promise
-		if jsResult.Type() == js.TypeObject && !jsResult.Get("then").IsUndefined() {
-			return core.U(), fmt.Errorf("async functions are not supported")
+		reply := callback.Invoke(jsArgs...)
+		if data := reply.Get("data"); !data.IsUndefined() {
+			return jsToValue(data), nil
 		}
-
-		// sync function, return directly
-		return jsToValue(jsResult), nil
+		var r host.Error
+		if err := unmarshalJS(reply, &r); err != nil {
+			return core.U(), diag.Haltf("malformed host function response: %w", err)
+		}
+		return core.U(), r.Err()
 	}
 
-	if err := e.registry.RegisterSpec(fnSpec, fn); err != nil {
+	if err := host.Register(e.registry, fnSpec, fn); err != nil {
 		return errorObject(err.Error())
 	}
 
 	return js.Undefined()
+}
+
+func marshalJS(v any) any {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return errorObject("failed to encode result: " + err.Error())
+	}
+	return js.Global().Get("JSON").Call("parse", string(data))
+}
+
+func unmarshalJS(v js.Value, dst any) error {
+	data := js.Global().Get("JSON").Call("stringify", v)
+	if data.Type() != js.TypeString {
+		return fmt.Errorf("cannot encode a JS %s as JSON", v.Type())
+	}
+	return json.Unmarshal([]byte(data.String()), dst)
 }
 
 func errorObject(message string) any {
@@ -336,7 +355,7 @@ func compileErrorObject(err error) any {
 		fields["errors"] = list
 	}
 
-	return js.ValueOf(map[string]any{"error": fields})
+	return marshalJS(map[string]any{"error": fields})
 }
 
 func spanObject(s ast.Span) map[string]any {
@@ -344,6 +363,13 @@ func spanObject(s ast.Span) map[string]any {
 		"start": map[string]any{"line": s.Start.Line, "col": s.Start.Col},
 		"end":   map[string]any{"line": s.End.Line, "col": s.End.Col},
 	}
+}
+
+func evaluationErrorObject(err error, d diag.Diagnostic) any {
+	return marshalJS(map[string]any{"error": map[string]any{
+		"message":    err.Error(),
+		"diagnostic": d,
+	}})
 }
 
 func validationErrorObject(rule string, err *schema.ValidationError) any {
@@ -360,7 +386,7 @@ func validationErrorObject(rule string, err *schema.ValidationError) any {
 		}
 		fields[i] = item
 	}
-	return js.ValueOf(map[string]any{"error": map[string]any{
+	return marshalJS(map[string]any{"error": map[string]any{
 		"message": err.Error(),
 		"rule":    rule,
 		"schema":  err.Schema,

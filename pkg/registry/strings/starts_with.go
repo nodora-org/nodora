@@ -1,10 +1,10 @@
 package strings
 
 import (
-	"fmt"
 	"strings"
 
 	"nodora.org/nodora/pkg/core"
+	"nodora.org/nodora/pkg/diag"
 	"nodora.org/nodora/pkg/types"
 )
 
@@ -40,11 +40,11 @@ func startsWithImpl(args []core.Value) (core.Value, error) {
 	}
 	strVal, ok := str.AsString()
 	if !ok {
-		return core.U(), fmt.Errorf("expected string for 'str' argument, got %v", str.Type())
+		return core.U(), diag.Note("expected string for 'str' argument, got %v", str.Type())
 	}
 	prefixVal, ok := prefix.AsString()
 	if !ok {
-		return core.U(), fmt.Errorf("expected string for 'prefix' argument, got %v", prefix.Type())
+		return core.U(), diag.Note("expected string for 'prefix' argument, got %v", prefix.Type())
 	}
 	return core.V(strings.HasPrefix(strVal, prefixVal)), nil
 }

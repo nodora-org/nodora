@@ -89,11 +89,42 @@ To run every test under a directory, pass the directory instead, e.g. `nodora te
 A case can also set:
 
 - `expected.emitted_signals`: signals that must be emitted, in this order.
-- `err`: `true` to expect an evaluation error, or a string the error message must contain.
+- `expected.diagnostics`: diagnostics that must be reported, each matched by any of `level`, `origin` (the function, operator or path that reported it) and `message` (a substring). Every level is recorded, so any diagnostic can be expected.
+- `err`: `true` to expect an evaluation error, or a string the error message must contain. An error diagnostic counts, and `expected` is still checked if present.
 - `rule`: the rule to run, when the ruleset has more than one.
 - `strict`: `true` to fail on any output or signal that isn't listed. `--strict` turns this on for every case.
 
-Outputs and signals that aren't listed are ignored unless the case is strict.
+Outputs and signals that aren't listed are ignored unless the case is strict. An error diagnostic that isn't expected fails the case.
+
+## Diagnostics
+
+A rule keeps evaluating when something goes wrong at runtime. The expression that failed evaluates to undefined, like a missing input field, and a diagnostic records what happened. Each diagnostic has a level:
+
+- `note`: expected with dynamic data, such as a value of the wrong type (`input.x * 2` with a string) or a field access into null.
+- `warning`: defined but suspicious, such as a division by zero.
+- `error`: an operation failed although its values have the right types, such as `int("abc")`, or a host function failed.
+
+By default only errors are recorded, in the result's `diagnostics`, and nothing aborts. Sending `approval.ruleset` an age as a string is a type mismatch, a note: `approved` is undefined and left out of the outputs, and `--diagnostic-level 1` shows why:
+
+```sh
+echo '{"age": "21"}' | nodora eval -f approval.json --stdin --diagnostic-level 1
+```
+
+```json
+{
+  "outputs": {},
+  "emitted_signals": [],
+  "diagnostics": [
+    {
+      "level": "note",
+      "message": "operator '>=' cannot be applied to string \"21\" and number 18",
+      "origin": "gte"
+    }
+  ]
+}
+```
+
+`--fail-on 1` would abort evaluation on it instead, discarding the outputs: `--fail-on` aborts on the first diagnostic at or above its level. Both flags take a level by number (`1` note, `2` warning, `3` error) or by name. At most 100 diagnostics are recorded per evaluation, and the rest are counted in `dropped_diagnostics`; `--diagnostic-limit` changes that, with `0` for no limit.
 
 ## Development
 

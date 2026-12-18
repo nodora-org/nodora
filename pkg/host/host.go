@@ -1,10 +1,12 @@
-package registry
+package host
 
 import (
 	"errors"
 	"fmt"
 
 	"nodora.org/nodora/pkg/core"
+	"nodora.org/nodora/pkg/diag"
+	"nodora.org/nodora/pkg/registry"
 	"nodora.org/nodora/pkg/types"
 )
 
@@ -51,11 +53,46 @@ func (s *FuncSpec) Func(fn func([]core.Value) (core.Value, error)) (types.Func, 
 	return types.Func{Name: s.Name, Args: args, ReturnType: returnType, Fn: fn}, nil
 }
 
-// Registers a host function. See FuncSpec.Func.
-func (r *Registry) RegisterSpec(spec FuncSpec, fn func([]core.Value) (core.Value, error)) error {
+// Registers the function described by the spec in r. See FuncSpec.Func.
+func Register(r *registry.Registry, spec FuncSpec, fn func([]core.Value) (core.Value, error)) error {
 	f, err := spec.Func(fn)
 	if err != nil {
 		return err
 	}
 	return r.Register(spec.Namespace, func() types.Func { return f })
+}
+
+// How a host function implemented in another language reports a problem, in
+// the JSON form shared by all language bindings. A host replies with one of:
+//
+//	{"data": <value>}                     the result
+//	{}                                    undefined
+//	{"error": "msg"}                      an error diagnostic; the call is undefined
+//	{"error": "msg", "level": "warning"}  a diagnostic at that level (note, warning or error)
+//	{"halt": "msg"}                       stops evaluation
+//
+// Error is the error part of such a reply: all but the data, which each
+// binding decodes in its own way. It is not itself an error, since its zero
+// value means there is none; Err gives the error.
+type Error struct {
+	Error *string     `json:"error,omitempty"`
+	Level *diag.Level `json:"level,omitempty"`
+	Halt  *string     `json:"halt,omitempty"`
+}
+
+// The error the host function returns for the reply, or nil if it reports none.
+func (r Error) Err() error {
+	switch {
+	case r.Halt != nil:
+		return &diag.Halt{Err: errors.New(*r.Halt)}
+	case r.Error != nil:
+		err := errors.New(*r.Error)
+		if r.Level != nil {
+			return &diag.Error{Level: *r.Level, Err: err}
+		}
+		return err
+	case r.Level != nil:
+		return diag.Haltf(`malformed host function response: "level" without "error"`)
+	}
+	return nil
 }

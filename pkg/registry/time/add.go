@@ -1,9 +1,8 @@
 package time
 
 import (
-	"fmt"
-
 	"nodora.org/nodora/pkg/core"
+	"nodora.org/nodora/pkg/diag"
 	"nodora.org/nodora/pkg/types"
 )
 
@@ -28,7 +27,7 @@ func addImpl(args []core.Value) (core.Value, error) {
 	}
 	ms, ok := ts.AsFloat()
 	if !ok {
-		return core.U(), fmt.Errorf("expected number for 'ts' argument, got %v", ts.Type())
+		return core.U(), diag.Note("expected number for 'ts' argument, got %v", ts.Type())
 	}
 
 	dur := args[1]
@@ -37,12 +36,12 @@ func addImpl(args []core.Value) (core.Value, error) {
 	}
 	durStr, ok := dur.AsString()
 	if !ok {
-		return core.U(), fmt.Errorf("expected string for 'duration' argument, got %v", dur.Type())
+		return core.U(), diag.Note("expected string for 'duration' argument, got %v", dur.Type())
 	}
 
 	d, err := parseDuration(durStr)
 	if err != nil {
-		return core.U(), err
+		return core.U(), diag.Fail("%w", err)
 	}
 
 	return core.V(ms + float64(d.Milliseconds())), nil

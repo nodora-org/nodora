@@ -1,9 +1,8 @@
 package core
 
 import (
-	"fmt"
-
 	"nodora.org/nodora/pkg/core"
+	"nodora.org/nodora/pkg/diag"
 	"nodora.org/nodora/pkg/types"
 )
 
@@ -37,7 +36,7 @@ func lengthImpl(args []core.Value) (core.Value, error) {
 	case core.ValueMap:
 		return core.V(len(v)), nil
 	default:
-		return core.U(), fmt.Errorf(
+		return core.U(), diag.Note(
 			"expected %v for 'value' argument, got %v",
 			types.NewUnionType(types.StringType, types.NewArrayType(types.AnyType), types.ObjectType),
 			value.Type(),

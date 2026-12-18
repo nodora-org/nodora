@@ -2,6 +2,7 @@ package nir
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -27,6 +28,13 @@ var binaryOpSymbols = map[OpKind]string{
 	OpIn:  "in",
 }
 
+func formatNumber(f float64) string {
+	if abs := math.Abs(f); abs != 0 && (abs < 1e-6 || abs >= 1e21) {
+		return strconv.FormatFloat(f, 'g', -1, 64)
+	}
+	return strconv.FormatFloat(f, 'f', -1, 64)
+}
+
 func SlotRef(index int) string {
 	if index == 0 {
 		return "input"
@@ -49,7 +57,7 @@ func FormatValue(v core.Value) string {
 	case bool:
 		return strconv.FormatBool(raw)
 	case float64:
-		return strconv.FormatFloat(raw, 'g', -1, 64)
+		return formatNumber(raw)
 	case []core.Value:
 		parts := make([]string, len(raw))
 		for i, e := range raw {
@@ -71,6 +79,16 @@ func FormatValue(v core.Value) string {
 		return "<lambda>"
 	default:
 		return fmt.Sprintf("%v", raw)
+	}
+}
+
+// Describes a value: its type, and the value itself for scalars.
+func describe(v core.Value) string {
+	switch v.Raw.(type) {
+	case string, float64, bool:
+		return v.Type() + " " + FormatValue(v)
+	default:
+		return v.Type()
 	}
 }
 

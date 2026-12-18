@@ -1,10 +1,10 @@
 package conv
 
 import (
-	"fmt"
 	"strconv"
 
 	"nodora.org/nodora/pkg/core"
+	"nodora.org/nodora/pkg/diag"
 	"nodora.org/nodora/pkg/types"
 )
 
@@ -31,14 +31,14 @@ func atofImpl(args []core.Value) (core.Value, error) {
 	}
 	strVal, ok := str.AsString()
 	if !ok {
-		return core.U(), fmt.Errorf("expected string for 'str' argument, got %v",
+		return core.U(), diag.Note("expected string for 'str' argument, got %v",
 			str.Type(),
 		)
 	}
 
 	floatVal, err := strconv.ParseFloat(strVal, 64)
 	if err != nil {
-		return core.U(), fmt.Errorf("cannot parse %q as float", strVal)
+		return core.U(), diag.Fail("cannot parse %q as float", strVal)
 	}
 
 	return core.V(floatVal), nil

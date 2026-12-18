@@ -90,8 +90,16 @@ func (v *Value) Type() string {
 		return "undefined"
 	}
 	switch inner := v.Raw.(type) {
+	case nil:
+		return "null"
 	case Value:
 		return inner.Type()
+	case string:
+		return "string"
+	case float64:
+		return "number"
+	case bool:
+		return "bool"
 	case []Value:
 		return "array"
 	case ValueMap:

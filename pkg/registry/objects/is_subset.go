@@ -1,9 +1,8 @@
 package objects
 
 import (
-	"fmt"
-
 	"nodora.org/nodora/pkg/core"
+	"nodora.org/nodora/pkg/diag"
 	"nodora.org/nodora/pkg/types"
 )
 
@@ -29,7 +28,7 @@ func isSubsetImpl(args []core.Value) (core.Value, error) {
 
 	superVal, ok := super.AsObject()
 	if !ok {
-		return core.U(), fmt.Errorf("expected object for 'super' argument, got %v", super.Type())
+		return core.U(), diag.Note("expected object for 'super' argument, got %v", super.Type())
 	}
 
 	sub := args[1]
@@ -39,7 +38,7 @@ func isSubsetImpl(args []core.Value) (core.Value, error) {
 
 	subVal, ok := sub.AsObject()
 	if !ok {
-		return core.U(), fmt.Errorf("expected object for 'sub' argument, got %v", sub.Type())
+		return core.U(), diag.Note("expected object for 'sub' argument, got %v", sub.Type())
 	}
 
 	for key, subValue := range subVal {

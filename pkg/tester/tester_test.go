@@ -197,9 +197,37 @@ func TestRunErr(t *testing.T) {
 		"substring":        "",
 		"wrong substring":  "error mismatch",
 		"no error":         "expected an evaluation error",
-		"unexpected error": "evaluation error",
+		"unexpected error": "unexpected diagnostic",
 		"invalid err":      `"err" must be`,
 	})
+}
+
+func TestRunDiagnostics(t *testing.T) {
+	s := writeSuite(t, "rule R {\n  out x = int(input.x)\n  out y = input.y * 2\n  out z = input.z / input.w\n}", `[
+	  { "name": "outputs next to an error", "input": { "x": "abc", "y": 2 }, "err": "cannot parse", "expected": { "outputs": { "y": 4 } } },
+	  { "name": "listed error", "input": { "x": "abc" }, "expected": { "diagnostics": [{ "level": "error", "origin": "int", "message": "cannot parse" }] } },
+	  { "name": "missing diagnostic", "input": { "x": "1" }, "expected": { "diagnostics": [{ "message": "cannot parse" }] } },
+	  { "name": "warning", "input": { "z": 1, "w": 0 }, "expected": { "diagnostics": [{ "level": "warning", "origin": "div" }] } },
+	  { "name": "wrong level", "input": { "z": 1, "w": 0 }, "expected": { "diagnostics": [{ "level": "error", "origin": "div" }] } },
+	  { "name": "warnings do not fail", "input": { "y": "a", "z": 1, "w": 0 }, "expected": { "outputs": {} }, "strict": true },
+	  { "name": "note", "input": { "y": "a" }, "expected": { "diagnostics": [{ "level": "note", "message": "operator '*' cannot be applied" }] } },
+	  { "name": "nothing dropped", "input": { "y": "a" }, "expected": { "dropped_diagnostics": 1 } }
+	]`)
+	assertCases(t, s, Options{}, map[string]string{
+		"outputs next to an error": "",
+		"listed error":             "",
+		"missing diagnostic":       "diagnostic not reported",
+		"warning":                  "",
+		"wrong level":              "diagnostic not reported",
+		"warnings do not fail":     "",
+		"note":                     "",
+		"nothing dropped":          "dropped diagnostics: expected 1, got 0",
+	})
+
+	invalid := writeSuite(t, "rule R { out x = 1 }", `[{ "expected": { "diagnostics": [{ "level": "loud" }] } }]`)
+	if res := Run(invalid, Options{}); res.Error == nil || !strings.Contains(res.Error.Error(), "unknown diagnostic level") {
+		t.Errorf("an invalid level: got %v, want an unknown level error", res.Error)
+	}
 }
 
 func TestRunRuleSelection(t *testing.T) {

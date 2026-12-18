@@ -1,10 +1,10 @@
 package arrays
 
 import (
-	"fmt"
 	"slices"
 
 	"nodora.org/nodora/pkg/core"
+	"nodora.org/nodora/pkg/diag"
 	"nodora.org/nodora/pkg/types"
 )
 
@@ -30,7 +30,7 @@ func concatImpl(args []core.Value) (core.Value, error) {
 
 	arr1, ok := x.AsArray()
 	if !ok {
-		return core.U(), fmt.Errorf("expected %v for 'x' argument, got %v",
+		return core.U(), diag.Note("expected %v for 'x' argument, got %v",
 			types.NewArrayType(types.AnyType),
 			x.Type(),
 		)
@@ -43,7 +43,7 @@ func concatImpl(args []core.Value) (core.Value, error) {
 
 	arr2, ok := y.AsArray()
 	if !ok {
-		return core.U(), fmt.Errorf("expected %v for 'y' argument, got %v",
+		return core.U(), diag.Note("expected %v for 'y' argument, got %v",
 			types.NewArrayType(types.AnyType),
 			x.Type(),
 		)

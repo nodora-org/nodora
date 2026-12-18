@@ -1,9 +1,8 @@
 package arrays
 
 import (
-	"fmt"
-
 	"nodora.org/nodora/pkg/core"
+	"nodora.org/nodora/pkg/diag"
 	"nodora.org/nodora/pkg/types"
 )
 
@@ -30,7 +29,7 @@ func zipImpl(args []core.Value) (core.Value, error) {
 
 	arr1, ok := x.AsArray()
 	if !ok {
-		return core.U(), fmt.Errorf("expected %v for 'x' argument, got %v",
+		return core.U(), diag.Note("expected %v for 'x' argument, got %v",
 			types.NewArrayType(types.AnyType),
 			x.Type(),
 		)
@@ -43,9 +42,9 @@ func zipImpl(args []core.Value) (core.Value, error) {
 
 	arr2, ok := y.AsArray()
 	if !ok {
-		return core.U(), fmt.Errorf("expected %v for 'y' argument, got %v",
+		return core.U(), diag.Note("expected %v for 'y' argument, got %v",
 			types.NewArrayType(types.AnyType),
-			x.Type(),
+			y.Type(),
 		)
 	}
 
@@ -57,12 +56,12 @@ func zipImpl(args []core.Value) (core.Value, error) {
 		}
 		strictMode, ok = strict.AsBool()
 		if !ok {
-			return core.U(), fmt.Errorf("expected bool for 'strict' argument, got %v", strict.Type())
+			return core.U(), diag.Note("expected bool for 'strict' argument, got %v", strict.Type())
 		}
 	}
 
 	if strictMode && len(arr1) != len(arr2) {
-		return core.U(), fmt.Errorf(
+		return core.U(), diag.Fail(
 			"expected 'x' and 'y' arguments to have the same length, got %d and %d",
 			len(arr1),
 			len(arr2),
